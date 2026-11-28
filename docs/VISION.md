@@ -57,6 +57,8 @@ universe constituency refresh
 
 This pipeline is the stable architecture everything else hangs off.
 
+The slow-moving stages (universe through audit) run pre-market. Rebalancing runs intraday on real-time prices: decisions and trades happen as prices update, never waiting for the open or close.
+
 ## Engineering standards (CI-enforced, target)
 
 Goal: let agents develop the codebase safely at high iteration speed. Keep CI fast.

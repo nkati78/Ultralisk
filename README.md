@@ -1,59 +1,64 @@
 # Ultralisk
 
-Daily quant trading pipeline for cross-sectional factor strategies.
+Quant trading system for cross-sectional factor strategies, trading intraday on live prices.
 
 A strategy is `(asset universe, signals, signal combination, objective, constraints)`.
-Each day the pipeline builds a point-in-time universe, computes signals, combines them,
-and rebalances the portfolio. See [docs/VISION.md](docs/VISION.md) for the target design.
+See [docs/VISION.md](docs/VISION.md) for the target design.
 
-## How a daily run works
+## How a trading day works
+
+**Pre-market** prepares everything that changes slowly, using closes through the previous trading day:
 
 ```
 universe -> symbology -> market_data -> ┬ risk_model
                                         └ data_lake -> signal_lake
-         -> combined_signal -> audit -> rebalance -> post_trade
-
-mark_to_market (independent) ──────────────────────> rebalance
+         -> combined_signal -> audit
 ```
 
 | Stage | Does |
 |---|---|
-| `mark_to_market` | Reprices current holdings since they were last set: portfolio return, and weights drifted by price moves |
-| `universe` | Securities tradable on the as-of date (handles listings and delistings) |
+| `universe` | Securities tradable today (handles listings and delistings) |
 | `symbology` | Maps vendor tickers to permanent security IDs |
-| `market_data` | Price history per security |
+| `market_data` | Daily close history per security |
 | `risk_model` | Per-security volatility |
 | `data_lake` / `signal_lake` | Returns, then signals (20-day momentum, 5-day reversal) |
 | `combined_signal` | Averages signal z-scores into one forecast per security |
-| `audit` | Stops the run if any data is missing or invalid |
-| `rebalance` | Target weights (signal ÷ volatility, 100% gross), compared against drifted weights; skips trades inside a no-trade band |
-| `post_trade` | Portfolio return, exposure, turnover, and position count |
+| `audit` | Stops the day if any data is missing or invalid |
+
+**Intraday**, on every price update (live ticks, or 5-minute bars in a backtest):
+
+1. Fill the orders decided on the previous update, at the new prices.
+2. Recompute signals with the live price as today's provisional close.
+3. Target weights = signal ÷ volatility, scaled to 100% gross.
+4. Compare against current weights (shares × live price), and queue orders for positions outside the no-trade band.
+
+Orders still pending at the close are cancelled.
+
+## Running a backtest
 
 ```python
 from datetime import date
+from ultralisk.backtest.runner import run_backtest
 from ultralisk.data.dummy import DummyDataProvider
-from ultralisk.pipeline.state import PipelineState
-from ultralisk.pipeline.strategy import build_daily_pipeline
 
-state = build_daily_pipeline(DummyDataProvider()).run(PipelineState(as_of=date(2025, 6, 1)))
-print(state.trades, state.report)
+result = run_backtest(DummyDataProvider(), start=date(2024, 1, 1), end=date(2024, 12, 31), cost_bps=10)
+print(result.summary)  # total/annual return, vol, Sharpe, max drawdown, turnover
+result.daily           # one record per trading day
 ```
 
-Data currently comes from `DummyDataProvider`, which generates deterministic synthetic data in place of real vendors.
+Data comes from `DummyDataProvider`: deterministic synthetic daily closes and intraday bars on
+weekdays, standing in for real vendors and a real-time feed.
 
 ## Layout
 
 ```
 src/ultralisk/
-  pipeline/    Orchestrator, pipeline state, and the current strategy (strategy.py)
-  data/        Data providers (dummy) and the event-engine data feed
-  core/        Event types and the event engine (for simulation)
-  backtest/    Simulated broker
-  execution/   Live broker/exchange adapter interface
+  pipeline/    Orchestrator, pre-market state, strategy rules, intraday session, portfolio
+  backtest/    Backtest runner (plus legacy simulated broker)
+  data/        Data providers (dummy) and the legacy event-engine feed
+  core/        Event types (used by the intraday session) and the legacy event engine
+  execution/   Live broker/exchange adapter interface (legacy)
 ```
-
-The event engine (`core/engine.py`) is a separate per-event simulation loop:
-`MarketEvent -> SignalEvent -> OrderEvent -> FillEvent`. It is not yet connected to the pipeline.
 
 ## Development
 

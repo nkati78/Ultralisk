@@ -1,6 +1,6 @@
 # Ultralisk
 
-Event-driven trade engine and framework for quant/algo trading. Python 3.11+, no runtime dependencies yet.
+Quant trading system for cross-sectional factor strategies, trading intraday on live prices. Python 3.11+, no runtime dependencies yet.
 
 Vision, target architecture, engineering standards, and research discipline: @docs/VISION.md
 
@@ -13,28 +13,24 @@ pytest                    # run tests (testpaths = tests/)
 
 ## Architecture
 
-**The daily pipeline is the core.** The event engine is for simulation/backtesting only.
+**Hybrid: a daily pre-market spine plus an intraday trading loop on live prices.** Decisions use real-time prices; never wait for the open or close to act on information already available.
 
-### Daily pipeline (`src/ultralisk/pipeline/`)
+### Pre-market pipeline (`src/ultralisk/pipeline/`)
 
 - `orchestrator.py` — `Stage` (name, fn, dependencies) + `Orchestrator`, which orders stages with `graphlib.TopologicalSorter`.
-- `state.py` — `PipelineState`: mutable bag each stage fills in for one as-of date.
-- `strategy.py` — the current strategy (signals, combination, rebalance rules). `build_daily_pipeline(provider)` wires the stages from docs/VISION.md: mark_to_market (reprices holdings since `current_weights_as_of`; feeds rebalance) and universe → symbology → market_data → (risk_model ‖ data_lake → signal_lake) → combined_signal → audit → rebalance → post_trade.
-- `data/dummy.py` — `DummyDataProvider`: deterministic, point-in-time synthetic universe/symbology/prices (includes a delisted and a late-listed security). Stand-in for real vendors.
+- `state.py` — `PipelineState`: what the pre-market run prepares for one trading day. Uses closes through the *previous* trading day only.
+- `strategy.py` — the current strategy. Pure functions (`compute_signals`, `combine`, `target_weights`, `trades_outside_band`) shared by pre-market and intraday, plus `build_premarket_pipeline(provider)`: universe → symbology → market_data → (risk_model ‖ data_lake → signal_lake) → combined_signal → audit.
 
-### Event engine (simulation)
+### Intraday trading
 
-Single event queue in `src/ultralisk/core/engine.py`. Flow:
+- `pipeline/intraday.py` — `IntradaySession`: per price update, fills orders decided on the previous update at the new price, recomputes signals with the live price as today's provisional close, queues orders for positions outside the no-trade band. Pending orders cancel at close. Consumes `MarketEvent`s, records `FillEvent`s.
+- `pipeline/portfolio.py` — `Portfolio`: shares + cash; weights derive from live prices, so they drift with price moves. Costs charged in bps of notional.
+- `backtest/runner.py` — `run_backtest(provider, start, end, ...)`: per trading day, pre-market run → exit holdings that left the universe at last close → feed 5-minute bars to an `IntradaySession`. Returns daily records + summary (Sharpe, vol, drawdown, turnover).
+- `data/dummy.py` — `DummyDataProvider`: deterministic, point-in-time synthetic data. Trading days = weekdays; daily closes; 5-minute bars (09:35–16:00) pinned to each day's close. Includes a delisted and a late-listed security. Stand-in for real vendors and a real-time feed.
 
-```
-DataFeed -> MarketEvent -> Strategy -> SignalEvent -> Broker -> OrderEvent -> Broker -> FillEvent
-```
+### Legacy event engine (unused by the pipeline)
 
-- `core/events.py` — frozen dataclasses for each event type; `Event` is their union.
-- `core/engine.py` — `Engine` drains the queue, dispatching by `isinstance`. Defines `Protocol`s for `DataFeed`, `Strategy`, `Broker` (structural typing).
-- `data/feed.py` — `DataFeed` ABC + `ListDataFeed` (in-memory, for tests/backtests).
-- `backtest/broker.py` — `SimulatedBroker`: immediate fills, no slippage/fees.
-- `execution/broker.py` — `LiveBroker` ABC for real exchange adapters.
+`core/engine.py` (`MarketEvent -> SignalEvent -> OrderEvent -> FillEvent`), `data/feed.py`, `backtest/broker.py`, `execution/broker.py`. Its per-security, fixed-quantity orders don't fit weight-based portfolio trading. `core/events.py` types are reused by the intraday session.
 
 ## Conventions
 
@@ -46,10 +42,12 @@ DataFeed -> MarketEvent -> Strategy -> SignalEvent -> Broker -> OrderEvent -> Br
 
 ## Known gaps
 
-- `SimulatedBroker` sets `fill_price=0.0` — `SignalEvent`/`OrderEvent` carry no price, so the broker has no reference price yet.
-- `Engine` takes a single strategy; multi-strategy is not supported yet.
-- No portfolio/position tracking or risk layer yet.
-- Pipeline: data is dummy and in-memory (no real lakes/storage); risk model is per-security volatility only (no covariance); rebalance is signal/vol scaled to gross 1 plus a no-trade band, not an optimizer (no λ, no cost model, no position limits); stages run sequentially; rebalance output isn't wired into the event engine.
+- Data is dummy and in-memory (no real vendors, lakes, or real-time feed adapter). Calendar has no holidays.
+- Risk model is per-security volatility only (no covariance).
+- Rebalance is signal/vol scaled to gross 1 plus a no-trade band, not an optimizer (no λ, no cost model in decisions, no position limits). Re-deciding every bar produces very high turnover (~150%/day).
+- Fills are at the next bar's price with no slippage or market impact; flat `cost_bps` only.
+- Pre-market stages run sequentially (no parallel branches).
+- Legacy event engine: `SimulatedBroker` fills at `fill_price=0.0`; single strategy only.
 
 ## Git workflow
 

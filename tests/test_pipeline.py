@@ -1,12 +1,27 @@
-from datetime import date, timedelta
+from datetime import date, datetime
 from graphlib import CycleError
 
 import pytest
 
-from ultralisk.data.dummy import DummyDataProvider
-from ultralisk.pipeline.strategy import build_daily_pipeline
+from ultralisk.backtest.runner import run_backtest
+from ultralisk.core.events import MarketEvent
+from ultralisk.data.dummy import BARS_PER_DAY, DummyDataProvider
+from ultralisk.pipeline.intraday import IntradaySession
 from ultralisk.pipeline.orchestrator import Orchestrator, Stage
+from ultralisk.pipeline.portfolio import Portfolio
 from ultralisk.pipeline.state import PipelineState
+from ultralisk.pipeline.strategy import build_premarket_pipeline, trades_outside_band
+
+DAY = date(2025, 6, 4)  # a Wednesday
+
+
+# --- data ---
+
+def test_trading_days_are_weekdays() -> None:
+    days = DummyDataProvider().trading_days(date(2025, 6, 2), date(2025, 6, 15))
+
+    assert len(days) == 10
+    assert all(d.weekday() < 5 for d in days)
 
 
 def test_universe_is_point_in_time() -> None:
@@ -23,13 +38,27 @@ def test_universe_is_point_in_time() -> None:
 
 def test_price_history_does_not_change_with_as_of() -> None:
     provider = DummyDataProvider()
-    as_of = date(2025, 6, 1)
+    later = date(2025, 7, 1)
+    days_after = len(provider.trading_days(date(2025, 6, 5), later))
 
-    short = provider.price_history("SEC0001", as_of, 90)
-    longer = provider.price_history("SEC0001", as_of + timedelta(days=10), 100)
+    short = provider.price_history("SEC0001", DAY, 90)
+    longer = provider.price_history("SEC0001", later, 90 + days_after)
 
     assert longer[:90] == short
 
+
+def test_intraday_bars_end_at_the_daily_close() -> None:
+    provider = DummyDataProvider()
+
+    bars = provider.intraday_bars("SEC0001", DAY)
+
+    assert len(bars) == BARS_PER_DAY
+    assert bars[0].timestamp == datetime(2025, 6, 4, 9, 35)
+    assert bars[-1].timestamp == datetime(2025, 6, 4, 16, 0)
+    assert bars[-1].price == pytest.approx(provider.price_history("SEC0001", DAY, 1)[-1])
+
+
+# --- orchestrator ---
 
 def test_orchestrator_runs_stages_in_dependency_order() -> None:
     noop = lambda state: None
@@ -48,56 +77,94 @@ def test_orchestrator_rejects_cycles() -> None:
         Orchestrator([Stage("a", noop, ("b",)), Stage("b", noop, ("a",))])
 
 
-AS_OF = date(2025, 6, 1)
+# --- pre-market pipeline ---
+
+def test_premarket_uses_only_closes_before_the_trading_day() -> None:
+    provider = DummyDataProvider()
+
+    state = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
+
+    yesterday_close = provider.price_history("SEC0001", date(2025, 6, 3), 1)[-1]
+    assert state.prices["SEC0001"][-1] == yesterday_close
+    assert "SEC0007" not in state.combined_signal  # delisted
 
 
-def test_daily_pipeline_produces_normalized_targets_and_exits_delisted_holdings() -> None:
-    state = PipelineState(as_of=AS_OF, current_weights={"SEC0007": 0.1})
-
-    build_daily_pipeline(DummyDataProvider(), no_trade_band=0.0).run(state)
-
-    assert "SEC0007" not in state.target_weights
-    assert state.trades["SEC0007"] == pytest.approx(-0.1)
-    assert "SEC0007" not in state.new_weights
-    assert sum(abs(w) for w in state.target_weights.values()) == pytest.approx(1.0)
-    assert state.report["gross_exposure"] == pytest.approx(1.0)
-    assert state.report["positions"] == 7
-
+# --- trade rules ---
 
 def test_no_trade_band_skips_small_trades_but_not_exits() -> None:
-    targets = build_daily_pipeline(DummyDataProvider(), no_trade_band=0.0).run(
-        PipelineState(as_of=AS_OF)
-    ).target_weights
-    current = dict(targets)
-    current["SEC0001"] += 0.01  # inside the band
-    current["SEC0002"] += 0.05  # outside the band
-    current["SEC0007"] = 0.001  # delisted: must exit despite being tiny
+    targets = {"A": 0.30, "B": -0.20}
+    current = {"A": 0.29, "B": -0.25, "GONE": 0.001}
 
-    state = build_daily_pipeline(DummyDataProvider(), no_trade_band=0.02).run(
-        PipelineState(as_of=AS_OF, current_weights=current)
-    )
+    trades = trades_outside_band(targets, current, no_trade_band=0.02)
 
-    assert state.trades.keys() == {"SEC0002", "SEC0007"}
-    assert state.new_weights["SEC0001"] == current["SEC0001"]
-    assert state.new_weights["SEC0002"] == pytest.approx(targets["SEC0002"])
-    assert "SEC0007" not in state.new_weights
+    assert trades.keys() == {"B", "GONE"}
+    assert trades["B"] == pytest.approx(0.05)
+    assert trades["GONE"] == pytest.approx(-0.001)
 
 
-def test_mark_to_market_computes_return_and_drifts_weights() -> None:
+# --- portfolio ---
+
+def test_portfolio_weights_drift_with_prices() -> None:
+    portfolio = Portfolio(cash=1_000.0)
+    portfolio.trade("A", 5, 100.0)  # long 500
+    portfolio.trade("B", -5, 100.0)  # short 500
+
+    prices = {"A": 110.0, "B": 110.0}
+
+    assert portfolio.value(prices) == pytest.approx(1_000.0)  # long gain offsets short loss
+    assert portfolio.weights(prices) == pytest.approx({"A": 0.55, "B": -0.55})
+
+
+def test_portfolio_charges_costs_on_notional() -> None:
+    portfolio = Portfolio(cash=1_000.0)
+
+    portfolio.trade("A", -2, 100.0, cost_bps=10)
+
+    assert portfolio.cash == pytest.approx(1_000.0 + 200.0 - 0.2)
+
+
+# --- intraday session ---
+
+def test_orders_fill_at_the_next_price_update_not_the_decision_price() -> None:
     provider = DummyDataProvider()
-    prev = AS_OF - timedelta(days=1)
-    held = {"SEC0001": 0.5, "SEC0002": -0.5}
+    premarket = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
+    session = IntradaySession(premarket, Portfolio(cash=1_000_000.0))
+    bars = {sid: provider.intraday_bars(sid, DAY) for sid in premarket.combined_signal}
 
-    state = build_daily_pipeline(provider).run(
-        PipelineState(as_of=AS_OF, current_weights=held, current_weights_as_of=prev)
-    )
+    session.on_market_events([b[0] for b in bars.values()])
+    assert session.fills == []
 
-    r = {
-        sid: provider.price_history(sid, AS_OF, 1)[-1] / provider.price_history(sid, prev, 1)[-1] - 1
-        for sid in held
+    second = {sid: b[1] for sid, b in bars.items()}
+    session.on_market_events(list(second.values()))
+    assert session.fills
+    assert all(f.fill_price == second[f.symbol].price for f in session.fills)
+    assert all(f.timestamp == datetime(2025, 6, 4, 9, 40) for f in session.fills)
+
+
+def test_pending_orders_are_cancelled_at_close() -> None:
+    provider = DummyDataProvider()
+    premarket = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
+    session = IntradaySession(premarket, Portfolio(cash=1_000_000.0))
+
+    session.on_market_events([provider.intraday_bars(sid, DAY)[0] for sid in premarket.combined_signal])
+    session.close()
+    session.on_market_events([
+        MarketEvent(symbol=sid, timestamp=datetime(2025, 6, 4, 16, 5), price=100.0)
+        for sid in premarket.combined_signal
+    ])
+
+    assert session.fills == []
+
+
+# --- backtest ---
+
+def test_backtest_runs_through_a_delisting() -> None:
+    result = run_backtest(DummyDataProvider(), start=date(2024, 6, 17), end=date(2024, 7, 12))
+
+    assert [d.day for d in result.daily] == DummyDataProvider().trading_days(date(2024, 6, 17), date(2024, 7, 12))
+    assert all(d.nav > 0 for d in result.daily)
+    after_delisting = [d for d in result.daily if d.day >= date(2024, 7, 1)]
+    assert after_delisting and all(d.gross_exposure == pytest.approx(1.0, abs=0.1) for d in after_delisting)
+    assert set(result.summary) == {
+        "total_return", "annual_return", "annual_vol", "sharpe", "max_drawdown", "avg_daily_turnover",
     }
-    expected_return = 0.5 * r["SEC0001"] - 0.5 * r["SEC0002"]
-    assert state.portfolio_return == pytest.approx(expected_return)
-    assert state.report["portfolio_return"] == pytest.approx(expected_return)
-    assert state.drifted_weights["SEC0001"] == pytest.approx(0.5 * (1 + r["SEC0001"]) / (1 + expected_return))
-    assert state.drifted_weights["SEC0002"] == pytest.approx(-0.5 * (1 + r["SEC0002"]) / (1 + expected_return))

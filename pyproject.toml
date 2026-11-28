@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ultralisk"
 version = "0.1.0"
-description = "Event-driven trade engine and framework for quant/algo trading"
+description = "Quant trading system for cross-sectional factor strategies, trading intraday on live prices"
 requires-python = ">=3.11"
 dependencies = []
 

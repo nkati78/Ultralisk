@@ -21,6 +21,22 @@ def build_daily_pipeline(provider: DummyDataProvider, no_trade_band: float = 0.0
     """`no_trade_band`: skip a trade when target and current weight differ by less than this
     fraction of the book. Holdings that left the universe are always exited."""
 
+    def mark_to_market(state: PipelineState) -> None:
+        prev = state.current_weights_as_of
+        if prev is None:
+            state.drifted_weights = dict(state.current_weights)
+            state.portfolio_return = 0.0
+            return
+        price_returns = {
+            sid: provider.price_history(sid, state.as_of, 1)[-1] / provider.price_history(sid, prev, 1)[-1] - 1
+            for sid in state.current_weights
+        }
+        state.portfolio_return = sum(w * price_returns[sid] for sid, w in state.current_weights.items())
+        state.drifted_weights = {
+            sid: w * (1 + price_returns[sid]) / (1 + state.portfolio_return)
+            for sid, w in state.current_weights.items()
+        }
+
     def universe(state: PipelineState) -> None:
         state.universe = provider.constituents(state.as_of)
 
@@ -67,21 +83,23 @@ def build_daily_pipeline(provider: DummyDataProvider, no_trade_band: float = 0.0
         raw = {sid: s / state.risk[sid] for sid, s in state.combined_signal.items()}
         gross = sum(abs(w) for w in raw.values())
         state.target_weights = {sid: w / gross for sid, w in raw.items()}
-        held = sorted(state.target_weights.keys() | state.current_weights.keys())
+        current = state.drifted_weights
+        held = sorted(state.target_weights.keys() | current.keys())
         state.trades = {}
         for sid in held:
-            delta = state.target_weights.get(sid, 0.0) - state.current_weights.get(sid, 0.0)
+            delta = state.target_weights.get(sid, 0.0) - current.get(sid, 0.0)
             if abs(delta) >= no_trade_band or sid not in state.target_weights:
                 state.trades[sid] = delta
         state.new_weights = {
             sid: w
             for sid in held
-            if (w := state.current_weights.get(sid, 0.0) + state.trades.get(sid, 0.0)) != 0.0
+            if (w := current.get(sid, 0.0) + state.trades.get(sid, 0.0)) != 0.0
         }
 
     def post_trade(state: PipelineState) -> None:
         weights = state.new_weights.values()
         state.report = {
+            "portfolio_return": state.portfolio_return,
             "gross_exposure": sum(abs(w) for w in weights),
             "net_exposure": sum(weights),
             "turnover": sum(abs(t) for t in state.trades.values()),
@@ -89,6 +107,7 @@ def build_daily_pipeline(provider: DummyDataProvider, no_trade_band: float = 0.0
         }
 
     return Orchestrator([
+        Stage("mark_to_market", mark_to_market),
         Stage("universe", universe),
         Stage("symbology", symbology, ("universe",)),
         Stage("market_data", market_data, ("symbology",)),
@@ -97,6 +116,6 @@ def build_daily_pipeline(provider: DummyDataProvider, no_trade_band: float = 0.0
         Stage("signal_lake", signal_lake, ("data_lake",)),
         Stage("combined_signal", combined_signal, ("signal_lake",)),
         Stage("audit", audit, ("combined_signal", "risk_model")),
-        Stage("rebalance", rebalance, ("audit",)),
+        Stage("rebalance", rebalance, ("audit", "mark_to_market")),
         Stage("post_trade", post_trade, ("rebalance",)),
     ])

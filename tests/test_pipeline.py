@@ -81,3 +81,23 @@ def test_no_trade_band_skips_small_trades_but_not_exits() -> None:
     assert state.new_weights["SEC0001"] == current["SEC0001"]
     assert state.new_weights["SEC0002"] == pytest.approx(targets["SEC0002"])
     assert "SEC0007" not in state.new_weights
+
+
+def test_mark_to_market_computes_return_and_drifts_weights() -> None:
+    provider = DummyDataProvider()
+    prev = AS_OF - timedelta(days=1)
+    held = {"SEC0001": 0.5, "SEC0002": -0.5}
+
+    state = build_daily_pipeline(provider).run(
+        PipelineState(as_of=AS_OF, current_weights=held, current_weights_as_of=prev)
+    )
+
+    r = {
+        sid: provider.price_history(sid, AS_OF, 1)[-1] / provider.price_history(sid, prev, 1)[-1] - 1
+        for sid in held
+    }
+    expected_return = 0.5 * r["SEC0001"] - 0.5 * r["SEC0002"]
+    assert state.portfolio_return == pytest.approx(expected_return)
+    assert state.report["portfolio_return"] == pytest.approx(expected_return)
+    assert state.drifted_weights["SEC0001"] == pytest.approx(0.5 * (1 + r["SEC0001"]) / (1 + expected_return))
+    assert state.drifted_weights["SEC0002"] == pytest.approx(-0.5 * (1 + r["SEC0002"]) / (1 + expected_return))

@@ -8,6 +8,10 @@ class PipelineState:
 
     as_of: date
     current_weights: dict[str, float] = field(default_factory=dict)
+    current_weights_as_of: date | None = None
+
+    portfolio_return: float = 0.0
+    drifted_weights: dict[str, float] = field(default_factory=dict)
 
     universe: list[str] = field(default_factory=list)
     security_ids: dict[str, str] = field(default_factory=dict)

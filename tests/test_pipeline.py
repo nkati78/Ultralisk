@@ -10,7 +10,7 @@ from ultralisk.pipeline.intraday import IntradaySession
 from ultralisk.pipeline.orchestrator import Orchestrator, Stage
 from ultralisk.pipeline.portfolio import Portfolio
 from ultralisk.pipeline.state import PipelineState
-from ultralisk.pipeline.strategy import build_premarket_pipeline, trades_outside_band
+from ultralisk.pipeline.strategy import build_premarket_pipeline, target_weights, trades_outside_band
 
 DAY = date(2025, 6, 4)  # a Wednesday
 
@@ -89,6 +89,19 @@ def test_premarket_uses_only_closes_before_the_trading_day() -> None:
     assert "SEC0007" not in state.combined_signal  # delisted
 
 
+def test_screens_exclude_securities_that_fail_criteria() -> None:
+    state = build_premarket_pipeline(DummyDataProvider()).run(PipelineState(as_of=date(2023, 1, 10)))
+
+    assert state.excluded == {
+        "SEC0008": "history",  # listed 2023-01-01
+        "SEC0009": "security_type",  # ETF
+        "SEC0010": "price",
+        "SEC0011": "liquidity",
+        "SEC0012": "market_cap",
+    }
+    assert not state.excluded.keys() & state.combined_signal.keys()
+
+
 # --- trade rules ---
 
 def test_no_trade_band_skips_small_trades_but_not_exits() -> None:
@@ -102,25 +115,39 @@ def test_no_trade_band_skips_small_trades_but_not_exits() -> None:
     assert trades["GONE"] == pytest.approx(-0.001)
 
 
+def test_target_weights_are_long_only_and_fully_invested() -> None:
+    weights = target_weights({"A": 1.0, "B": 0.5, "C": -1.5}, {"A": 0.02, "B": 0.01, "C": 0.02})
+
+    assert weights == pytest.approx({"A": 0.5, "B": 0.5, "C": 0.0})
+
+
 # --- portfolio ---
 
 def test_portfolio_weights_drift_with_prices() -> None:
     portfolio = Portfolio(cash=1_000.0)
-    portfolio.trade("A", 5, 100.0)  # long 500
-    portfolio.trade("B", -5, 100.0)  # short 500
+    portfolio.trade("A", 5, 100.0)
+    portfolio.trade("B", 5, 100.0)
 
-    prices = {"A": 110.0, "B": 110.0}
+    prices = {"A": 120.0, "B": 80.0}
 
-    assert portfolio.value(prices) == pytest.approx(1_000.0)  # long gain offsets short loss
-    assert portfolio.weights(prices) == pytest.approx({"A": 0.55, "B": -0.55})
+    assert portfolio.value(prices) == pytest.approx(1_000.0)
+    assert portfolio.weights(prices) == pytest.approx({"A": 0.6, "B": 0.4})
 
 
 def test_portfolio_charges_costs_on_notional() -> None:
     portfolio = Portfolio(cash=1_000.0)
 
-    portfolio.trade("A", -2, 100.0, cost_bps=10)
+    portfolio.trade("A", 2, 100.0, cost_bps=10)
 
-    assert portfolio.cash == pytest.approx(1_000.0 + 200.0 - 0.2)
+    assert portfolio.cash == pytest.approx(1_000.0 - 200.0 - 0.2)
+
+
+def test_portfolio_rejects_short_sales() -> None:
+    portfolio = Portfolio(cash=1_000.0)
+    portfolio.trade("A", 2, 100.0)
+
+    with pytest.raises(ValueError):
+        portfolio.trade("A", -3, 100.0)
 
 
 # --- intraday session ---
@@ -165,6 +192,7 @@ def test_backtest_runs_through_a_delisting() -> None:
     assert all(d.nav > 0 for d in result.daily)
     after_delisting = [d for d in result.daily if d.day >= date(2024, 7, 1)]
     assert after_delisting and all(d.gross_exposure == pytest.approx(1.0, abs=0.1) for d in after_delisting)
+    assert all(d.net_exposure == pytest.approx(d.gross_exposure) for d in result.daily)  # long-only
     assert set(result.summary) == {
         "total_return", "annual_return", "annual_vol", "sharpe", "max_drawdown", "avg_daily_turnover",
     }

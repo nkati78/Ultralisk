@@ -10,8 +10,8 @@ See [docs/VISION.md](docs/VISION.md) for the target design.
 **Pre-market** prepares everything that changes slowly, using closes through the previous trading day:
 
 ```
-universe -> symbology -> market_data -> ┬ risk_model
-                                        └ data_lake -> signal_lake
+universe -> symbology -> market_data -> screen -> ┬ risk_model
+                                                  └ data_lake -> signal_lake
          -> combined_signal -> audit
 ```
 
@@ -19,7 +19,8 @@ universe -> symbology -> market_data -> ┬ risk_model
 |---|---|
 | `universe` | Securities tradable today (handles listings and delistings) |
 | `symbology` | Maps vendor tickers to permanent security IDs |
-| `market_data` | Daily close history per security |
+| `market_data` | Daily close and volume history per security |
+| `screen` | Keeps common stock with ≥60 days of history, price ≥ $5, 20-day avg dollar volume ≥ $10M, market cap ≥ $1B |
 | `risk_model` | Per-security volatility |
 | `data_lake` / `signal_lake` | Returns, then signals (20-day momentum, 5-day reversal) |
 | `combined_signal` | Averages signal z-scores into one forecast per security |
@@ -29,7 +30,7 @@ universe -> symbology -> market_data -> ┬ risk_model
 
 1. Fill the orders decided on the previous update, at the new prices.
 2. Recompute signals with the live price as today's provisional close.
-3. Target weights = signal ÷ volatility, scaled to 100% gross.
+3. Target weights (long-only): positive signals ÷ volatility, scaled to 100% invested; the rest target 0.
 4. Compare against current weights (shares × live price), and queue orders for positions outside the no-trade band.
 
 Orders still pending at the close are cancelled.

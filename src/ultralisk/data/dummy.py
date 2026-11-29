@@ -19,6 +19,10 @@ class DummySecurity:
     security_id: str
     listed: date
     delisted: date | None = None
+    security_type: str = "common"
+    start_price: float = 100.0
+    avg_volume: float = 1_000_000.0  # shares per day
+    shares_outstanding: float = 100_000_000.0
 
 
 DEFAULT_SECURITIES: tuple[DummySecurity, ...] = (
@@ -30,6 +34,10 @@ DEFAULT_SECURITIES: tuple[DummySecurity, ...] = (
     DummySecurity("FFF", "SEC0006", date(2020, 1, 1)),
     DummySecurity("GGG", "SEC0007", date(2020, 1, 1), delisted=date(2024, 6, 30)),
     DummySecurity("HHH", "SEC0008", date(2023, 1, 1)),
+    DummySecurity("III", "SEC0009", date(2020, 1, 1), security_type="etf"),
+    DummySecurity("JJJ", "SEC0010", date(2020, 1, 1), start_price=2.0, avg_volume=20_000_000.0),
+    DummySecurity("KKK", "SEC0011", date(2020, 1, 1), avg_volume=20_000.0),
+    DummySecurity("LLL", "SEC0012", date(2020, 1, 1), avg_volume=200_000.0, shares_outstanding=5_000_000.0),
 )
 
 
@@ -46,6 +54,7 @@ class DummyDataProvider:
         self._by_id = {s.security_id: s for s in securities}
         self._seed = seed
         self._paths: dict[str, tuple[list[date], list[float]]] = {}
+        self._volumes: dict[str, list[float]] = {}
 
     def trading_days(self, start: date, end: date) -> list[date]:
         days = (start + timedelta(days=i) for i in range((end - start).days + 1))
@@ -73,6 +82,18 @@ class DummyDataProvider:
         dates, prices = self._path(security_id)
         end = bisect_right(dates, as_of)
         return prices[max(0, end - lookback):end]
+
+    def volume_history(self, security_id: str, as_of: date, lookback: int) -> list[float]:
+        """Daily share volumes, aligned with `price_history` for the same arguments."""
+        dates, _ = self._path(security_id)
+        end = bisect_right(dates, as_of)
+        return self._volume_path(security_id)[max(0, end - lookback):end]
+
+    def security_type(self, security_id: str) -> str:
+        return self._by_id[security_id].security_type
+
+    def shares_outstanding(self, security_id: str, as_of: date) -> float:
+        return self._by_id[security_id].shares_outstanding
 
     def intraday_bars(self, security_id: str, day: date) -> list[MarketEvent]:
         dates, prices = self._path(security_id)
@@ -104,9 +125,17 @@ class DummyDataProvider:
             rng = random.Random(f"{self._seed}:{security_id}")
             dates = self.trading_days(security.listed, security.delisted or HISTORY_END)
             prices: list[float] = []
-            price = 100.0
+            price = security.start_price
             for _ in dates:
                 price *= 1 + rng.gauss(0.0003, DAILY_VOL)
                 prices.append(price)
             self._paths[security_id] = (dates, prices)
         return self._paths[security_id]
+
+    def _volume_path(self, security_id: str) -> list[float]:
+        if security_id not in self._volumes:
+            security = self._by_id[security_id]
+            rng = random.Random(f"{self._seed}:{security_id}:volume")
+            dates, _ = self._path(security_id)
+            self._volumes[security_id] = [security.avg_volume * math.exp(rng.gauss(0.0, 0.3)) for _ in dates]
+        return self._volumes[security_id]

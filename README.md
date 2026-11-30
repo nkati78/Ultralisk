@@ -17,7 +17,7 @@ universe -> symbology -> market_data -> screen -> ┬ risk_model
 
 | Stage | Does |
 |---|---|
-| `universe` | Securities tradable today (handles listings and delistings) |
+| `universe` | Candidates: point-in-time members of the S&P 500 (SPX) or Nasdaq-100 (NDX, tracked by QQQ), including later-removed names |
 | `symbology` | Maps vendor tickers to permanent security IDs |
 | `market_data` | Daily close and volume history per security |
 | `screen` | Keeps common stock with ≥60 days of history, price ≥ $5, 20-day avg dollar volume ≥ $10M, market cap ≥ $1B |

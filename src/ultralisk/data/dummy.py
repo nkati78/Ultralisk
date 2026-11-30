@@ -14,6 +14,18 @@ DAILY_VOL = 0.02
 
 
 @dataclass(frozen=True)
+class IndexMembership:
+    index: str  # "SPX" (S&P 500) or "NDX" (Nasdaq-100, tracked by QQQ)
+    start: date
+    end: date | None = None  # first day no longer a member
+
+
+SPX = (IndexMembership("SPX", date(2020, 1, 1)),)
+SPX_NDX = (IndexMembership("SPX", date(2020, 1, 1)), IndexMembership("NDX", date(2020, 1, 1)))
+NDX = (IndexMembership("NDX", date(2020, 1, 1)),)
+
+
+@dataclass(frozen=True)
 class DummySecurity:
     ticker: str
     security_id: str
@@ -23,22 +35,28 @@ class DummySecurity:
     start_price: float = 100.0
     avg_volume: float = 1_000_000.0  # shares per day
     shares_outstanding: float = 100_000_000.0
+    indexes: tuple[IndexMembership, ...] = SPX
 
 
+# III-LLL are index members here only so each universe screen has something to exclude.
 DEFAULT_SECURITIES: tuple[DummySecurity, ...] = (
-    DummySecurity("AAA", "SEC0001", date(2020, 1, 1)),
-    DummySecurity("BBB", "SEC0002", date(2020, 1, 1)),
-    DummySecurity("CCC", "SEC0003", date(2020, 1, 1)),
+    DummySecurity("AAA", "SEC0001", date(2020, 1, 1), indexes=SPX_NDX),
+    DummySecurity("BBB", "SEC0002", date(2020, 1, 1), indexes=SPX_NDX),
+    DummySecurity("CCC", "SEC0003", date(2020, 1, 1), indexes=SPX_NDX),
     DummySecurity("DDD", "SEC0004", date(2020, 1, 1)),
     DummySecurity("EEE", "SEC0005", date(2020, 1, 1)),
     DummySecurity("FFF", "SEC0006", date(2020, 1, 1)),
     DummySecurity("GGG", "SEC0007", date(2020, 1, 1), delisted=date(2024, 6, 30)),
-    DummySecurity("HHH", "SEC0008", date(2023, 1, 1)),
+    DummySecurity("HHH", "SEC0008", date(2023, 1, 1), indexes=(IndexMembership("SPX", date(2023, 1, 1)),)),
     DummySecurity("III", "SEC0009", date(2020, 1, 1), security_type="etf"),
     DummySecurity("JJJ", "SEC0010", date(2020, 1, 1), start_price=2.0, avg_volume=20_000_000.0),
     DummySecurity("KKK", "SEC0011", date(2020, 1, 1), avg_volume=20_000.0),
     DummySecurity("LLL", "SEC0012", date(2020, 1, 1), avg_volume=200_000.0, shares_outstanding=5_000_000.0),
-    *(DummySecurity(f"S{i:02d}", f"SEC{i:04d}", date(2020, 1, 1)) for i in range(13, 33)),
+    *(DummySecurity(f"S{i:02d}", f"SEC{i:04d}", date(2020, 1, 1)) for i in range(13, 29)),
+    DummySecurity("S29", "SEC0029", date(2020, 1, 1), indexes=NDX),
+    DummySecurity("S30", "SEC0030", date(2020, 1, 1), indexes=NDX),
+    DummySecurity("S31", "SEC0031", date(2020, 1, 1), indexes=()),  # in neither index
+    DummySecurity("S32", "SEC0032", date(2020, 1, 1), indexes=(IndexMembership("SPX", date(2020, 1, 1), date(2025, 1, 2)),)),
 )
 
 
@@ -67,11 +85,15 @@ class DummyDataProvider:
             prev -= timedelta(days=1)
         return prev
 
-    def constituents(self, as_of: date) -> list[str]:
+    def index_constituents(self, index: str, as_of: date) -> list[str]:
+        """Tickers that were members of `index` on `as_of` (point-in-time, including names
+        later removed or delisted)."""
         return [
             s.ticker
             for s in self._securities
-            if s.listed <= as_of and (s.delisted is None or as_of < s.delisted)
+            if s.listed <= as_of
+            and (s.delisted is None or as_of < s.delisted)
+            and any(m.index == index and m.start <= as_of and (m.end is None or as_of < m.end) for m in s.indexes)
         ]
 
     def symbology(self, tickers: list[str]) -> dict[str, str]:

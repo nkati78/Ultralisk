@@ -13,6 +13,9 @@ from ultralisk.pipeline.state import PipelineState
 
 LOOKBACK_DAYS = 60
 
+# Candidates: point-in-time members of the S&P 500 or Nasdaq-100 (the index QQQ tracks).
+CANDIDATE_INDEXES = ("SPX", "NDX")
+
 # Universe screens, all evaluated on data through the previous close.
 ALLOWED_SECURITY_TYPES = ("common",)
 MIN_PRICE = 5.0
@@ -153,7 +156,8 @@ def trades_to_make(
 
 def build_premarket_pipeline(provider: DummyDataProvider) -> Orchestrator:
     def universe(state: PipelineState) -> None:
-        state.universe = provider.constituents(state.as_of)
+        members = (t for index in CANDIDATE_INDEXES for t in provider.index_constituents(index, state.as_of))
+        state.universe = list(dict.fromkeys(members))  # union, without duplicates, in order
 
     def symbology(state: PipelineState) -> None:
         state.security_ids = provider.symbology(state.universe)

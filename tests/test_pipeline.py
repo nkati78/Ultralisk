@@ -24,16 +24,23 @@ def test_trading_days_are_weekdays() -> None:
     assert all(d.weekday() < 5 for d in days)
 
 
-def test_universe_is_point_in_time() -> None:
+def test_index_membership_is_point_in_time() -> None:
     provider = DummyDataProvider()
 
-    before_delisting = provider.constituents(date(2022, 6, 1))
-    after_delisting = provider.constituents(date(2025, 6, 1))
+    before = provider.index_constituents("SPX", date(2022, 6, 1))
+    after = provider.index_constituents("SPX", date(2025, 6, 1))
 
-    assert "GGG" in before_delisting
-    assert "HHH" not in before_delisting
-    assert "GGG" not in after_delisting
-    assert "HHH" in after_delisting
+    assert "GGG" in before and "GGG" not in after  # delisted
+    assert "HHH" not in before and "HHH" in after  # added
+    assert "S32" in before and "S32" not in after  # removed from the index, still listed
+
+
+def test_candidates_are_spx_or_ndx_members_only() -> None:
+    state = build_premarket_pipeline(DummyDataProvider()).run(PipelineState(as_of=DAY))
+
+    assert {"AAA", "S29"} <= set(state.universe)  # SPX+NDX, NDX only
+    assert "S31" not in state.universe  # in neither index
+    assert len(state.universe) == len(set(state.universe))
 
 
 def test_price_history_does_not_change_with_as_of() -> None:

@@ -26,7 +26,7 @@ pytest                    # run tests (testpaths = tests/)
 - `pipeline/intraday.py` — `IntradaySession`: per price update, fills orders decided on the previous update at the new price, recomputes signals with the live price as today's provisional close, queues orders for trades of at least `min_trade_usd`. Assumes a margin account: proceeds reusable immediately, intraday round trips allowed, no orders below $2,000 equity. Pending orders cancel at close. Consumes `MarketEvent`s, records `FillEvent`s.
 - `pipeline/portfolio.py` — `Portfolio`: shares + cash; weights derive from live prices, so they drift with price moves. Costs charged in bps of notional.
 - `backtest/runner.py` — `run_backtest(provider, start, end, ...)`: per trading day, pre-market run → exit holdings that left the universe at last close → feed 5-minute bars to an `IntradaySession`. Returns daily records + summary (Sharpe, vol, drawdown, turnover).
-- `data/dummy.py` — `DummyDataProvider`: deterministic, point-in-time synthetic data. Trading days = weekdays; daily closes; 5-minute bars (09:35–16:00) pinned to each day's close. Includes a delisted and a late-listed security, plus one security failing each screen (ETF, sub-$5, illiquid, small cap) and 20 ordinary stocks. Stand-in for real vendors and a real-time feed.
+- `data/dummy.py` — `DummyDataProvider`: deterministic, point-in-time synthetic data. Trading days = weekdays; daily closes; 5-minute bars (09:35–16:00) pinned to each day's close. Point-in-time SPX/NDX index membership (`index_constituents`). Includes a delisted and a late-listed security, a name removed from SPX, NDX-only names, a name in neither index, plus one security failing each screen (ETF, sub-$5, illiquid, small cap) and 20 ordinary stocks. Stand-in for real vendors and a real-time feed.
 
 ### Legacy event engine (unused by the pipeline)
 
@@ -45,7 +45,7 @@ pytest                    # run tests (testpaths = tests/)
 - Data is dummy and in-memory (no real vendors, lakes, or real-time feed adapter). Calendar has no holidays.
 - Risk model is per-security volatility only (no covariance).
 - Sized for a ~$10k retail margin account (`run_backtest` defaults: $10k, 5 bps costs). Long-only, no leverage: `target_weights` maximizes alpha·w − λ·variance·w² − cost·|Δw| per name (alpha = IC × vol × score), at most 10 names, 15% cap, ≤97% invested (3% cash buffer); trades under $100 skipped. Short sales are rejected by `Portfolio.trade`.
-- Screens (common stock, ≥60 days history, price ≥ $5, 20-day ADV ≥ $10M, market cap ≥ $1B) are hard-coded constants in `strategy.py`. Shares outstanding is constant per security in the dummy.
+- Candidates are SPX ∪ NDX members (`CANDIDATE_INDEXES`); production needs a vendor with point-in-time index membership. Screens (common stock, ≥60 days history, price ≥ $5, 20-day ADV ≥ $10M, market cap ≥ $1B) are hard-coded constants in `strategy.py`. Shares outstanding is constant per security in the dummy.
 - Optimizer uses diagonal risk only, and IC = 0.05, horizon = 5 days, λ = 2 are assumptions, not estimated. Costs are flat bps (spread proxy): no commissions, regulatory fees, impact, taxes, or wash-sale tracking. Turnover is ~34%/day at 5 bps.
 - Fills are at the next bar's price with no slippage or market impact; flat `cost_bps` only.
 - Pre-market stages run sequentially (no parallel branches).

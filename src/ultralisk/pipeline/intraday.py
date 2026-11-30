@@ -60,11 +60,13 @@ class IntradaySession:
         live_returns = {
             sid: returns(self._premarket.prices[sid] + [self.prices[sid]]) for sid in self._universe
         }
-        targets = target_weights(combine(compute_signals(live_returns)), self._premarket.risk)
         nav = self.portfolio.value(self.prices)
         if nav < MIN_MARGIN_EQUITY_USD:
             return
         current = self.portfolio.weights(self.prices)
+        targets = target_weights(
+            combine(compute_signals(live_returns)), self._premarket.risk, current, self._cost_bps
+        )
         for sid, delta in trades_to_make(targets, current, nav, self._min_trade_usd).items():
             self._pending[sid] = delta * nav / self.prices[sid]
 

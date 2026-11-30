@@ -20,6 +20,11 @@ ADV_DAYS = 20
 MIN_ADV_USD = 10_000_000.0  # average daily dollar volume
 MIN_MARKET_CAP = 1_000_000_000.0
 
+# Return forecast. IC is an assumption, not yet estimated: fix it in-sample before research use.
+IC = 0.05  # correlation between the combined score and next-horizon returns
+HORIZON_DAYS = 5  # holding horizon the forecast and risk are measured over
+RISK_AVERSION = 2.0  # lambda: expected return given up per unit of variance
+
 # Position sizing, for a retail-sized (~$10k) margin account. No leverage: invested weight < 100%.
 MAX_POSITIONS = 10
 MAX_WEIGHT = 0.15
@@ -65,34 +70,72 @@ def combine(signals: dict[str, dict[str, float]]) -> dict[str, float]:
     return {sid: mean(z[sid] for z in zscores) for sid in zscores[0]}
 
 
+def expected_returns(
+    combined: dict[str, float], risk: dict[str, float], ic: float = IC, horizon_days: int = HORIZON_DAYS
+) -> dict[str, float]:
+    """Forecast return over the holding horizon: alpha = IC x volatility x score (Grinold).
+
+    The combined signal is a z-score, not a return; this converts it into one so it can be
+    weighed against risk and costs in the same units.
+    """
+    return {sid: ic * risk[sid] * math.sqrt(horizon_days) * z for sid, z in combined.items()}
+
+
 def target_weights(
     combined: dict[str, float],
     risk: dict[str, float],
+    current: dict[str, float],
+    cost_bps: float,
+    risk_aversion: float = RISK_AVERSION,
+    horizon_days: int = HORIZON_DAYS,
     max_positions: int = MAX_POSITIONS,
     max_weight: float = MAX_WEIGHT,
     cash_buffer: float = CASH_BUFFER,
 ) -> dict[str, float]:
-    """Long-only: the top `max_positions` positive signals, sized by signal / volatility, each
-    capped at `max_weight`, investing 1 - `cash_buffer` of the book. Everything else targets 0.
+    """Long-only weights maximizing, per security over the horizon,
 
-    Weight cut by the cap is redistributed to uncapped names; if every name hits the cap,
-    the remainder stays in cash.
+        alpha * w - risk_aversion * variance * w^2 - cost * |w - current|
+
+    subject to 0 <= w <= max_weight, sum(w) <= 1 - cash_buffer, and at most `max_positions` names.
+
+    The cost term makes current holdings sticky: a position only moves once the expected gain
+    of moving exceeds the cost. For position slots, a held name is only displaced by one whose
+    alpha beats it by more than the cost of switching (sell one, buy the other).
     """
-    ranked = sorted((sid for sid, s in combined.items() if s > 0), key=lambda sid: -combined[sid])
-    raw = {sid: combined[sid] / risk[sid] for sid in ranked[:max_positions]}
+    cost = cost_bps / 10_000
+    alpha = expected_returns(combined, risk, horizon_days=horizon_days)
+    variance = {sid: risk[sid] ** 2 * horizon_days for sid in combined}
+    held = {sid for sid, w in current.items() if w > 0}
+    slot_score = {sid: a + (2 * cost if sid in held else 0.0) for sid, a in alpha.items()}
+    eligible = set(sorted(slot_score, key=lambda sid: -slot_score[sid])[:max_positions])
+
+    def weights_at(mu: float) -> dict[str, float]:
+        """Best weight per security when capital is charged `mu` per unit (the budget's shadow price)."""
+        out: dict[str, float] = {}
+        for sid in combined:
+            if sid not in eligible:
+                out[sid] = 0.0
+                continue
+            w0 = current.get(sid, 0.0)
+            scale = 2 * risk_aversion * variance[sid]
+            buy_up_to = (alpha[sid] - mu - cost) / scale  # buying beyond this costs more than it earns
+            sell_down_to = (alpha[sid] - mu + cost) / scale  # selling below this saves less than it costs
+            w = min(max(w0, buy_up_to), sell_down_to)
+            out[sid] = min(max(w, 0.0), max_weight)
+        return out
+
     budget = 1.0 - cash_buffer
-    weights: dict[str, float] = {}
-    while raw and budget > 0:
-        scale = budget / sum(raw.values())
-        over = {sid for sid, w in raw.items() if w * scale > max_weight}
-        if not over:
-            weights.update({sid: w * scale for sid, w in raw.items()})
-            break
-        for sid in over:
-            weights[sid] = max_weight
-            budget -= max_weight
-            del raw[sid]
-    return {sid: weights.get(sid, 0.0) for sid in combined}
+    weights = weights_at(0.0)
+    if sum(weights.values()) > budget:
+        lo, hi = 0.0, max(alpha.values()) + cost
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            if sum(weights_at(mid).values()) > budget:
+                lo = mid
+            else:
+                hi = mid
+        weights = weights_at(hi)
+    return weights
 
 
 def trades_to_make(

@@ -110,6 +110,16 @@ def test_screens_exclude_securities_that_fail_criteria() -> None:
     assert not state.excluded.keys() & state.combined_signal.keys()
 
 
+def test_costs_are_half_the_recent_spread_known_before_the_open() -> None:
+    provider = DummyDataProvider()
+
+    state = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
+
+    spreads = provider.spread_history("SEC0001", date(2025, 6, 3), 20)
+    assert state.cost_bps["SEC0001"] == pytest.approx(sum(spreads) / len(spreads) / 2)
+    assert state.cost_bps.keys() == state.combined_signal.keys()
+
+
 # --- trade rules ---
 
 def test_min_trade_size_skips_small_trades_but_not_exits() -> None:
@@ -129,7 +139,7 @@ RISK = 0.02  # daily volatility used for every security in the sizing tests
 def test_target_weights_are_long_only_capped_and_keep_a_cash_buffer() -> None:
     combined = {f"S{i}": z for i, z in enumerate([3.0, 2.0, 1.5, 1.2, 1.0, 0.8, 0.5, 0.2, -0.5, -1.0, -2.0])}
 
-    weights = target_weights(combined, dict.fromkeys(combined, RISK), current={}, cost_bps=0.0, risk_aversion=0.1)
+    weights = target_weights(combined, dict.fromkeys(combined, RISK), current={}, cost_bps=dict.fromkeys(combined, 0.0), risk_aversion=0.1)
 
     assert all(0.0 <= w <= 0.15 + 1e-9 for w in weights.values())
     assert sum(weights.values()) == pytest.approx(0.97, abs=1e-6)
@@ -139,7 +149,7 @@ def test_target_weights_are_long_only_capped_and_keep_a_cash_buffer() -> None:
 def test_target_weights_hold_at_most_max_positions() -> None:
     combined = {"A": 3.0, "B": 2.0, "C": 1.0, "D": 0.5}
 
-    weights = target_weights(combined, dict.fromkeys(combined, RISK), current={}, cost_bps=0.0, max_positions=2)
+    weights = target_weights(combined, dict.fromkeys(combined, RISK), current={}, cost_bps=dict.fromkeys(combined, 0.0), max_positions=2)
 
     assert {sid for sid, w in weights.items() if w > 0} == {"A", "B"}
 
@@ -149,8 +159,8 @@ def test_costs_keep_holdings_when_the_forecast_barely_changes() -> None:
     risk = dict.fromkeys(combined, RISK)
     current = {"A": 0.012, "B": 0.011}  # near the cost-free optimum (~0.011, ~0.010)
 
-    without_costs = target_weights(combined, risk, current, cost_bps=0.0, risk_aversion=50.0)
-    with_costs = target_weights(combined, risk, current, cost_bps=5.0, risk_aversion=50.0)
+    without_costs = target_weights(combined, risk, current, dict.fromkeys(combined, 0.0), risk_aversion=50.0)
+    with_costs = target_weights(combined, risk, current, dict.fromkeys(combined, 5.0), risk_aversion=50.0)
 
     assert without_costs != pytest.approx(current)
     assert with_costs == pytest.approx(current)
@@ -159,7 +169,7 @@ def test_costs_keep_holdings_when_the_forecast_barely_changes() -> None:
 def test_costs_still_trade_when_the_forecast_changes_a_lot() -> None:
     combined = {"A": 3.0, "B": -2.0}
 
-    weights = target_weights(combined, dict.fromkeys(combined, RISK), {"A": 0.05, "B": 0.10}, cost_bps=5.0)
+    weights = target_weights(combined, dict.fromkeys(combined, RISK), {"A": 0.05, "B": 0.10}, dict.fromkeys(combined, 5.0))
 
     assert weights["A"] > 0.05
     assert weights["B"] == 0.0
@@ -169,7 +179,7 @@ def test_held_name_keeps_its_slot_against_a_slightly_better_new_name() -> None:
     combined = {"HELD": 1.0, "NEW": 1.02}
 
     weights = target_weights(
-        combined, dict.fromkeys(combined, RISK), {"HELD": 0.10}, cost_bps=5.0, max_positions=1
+        combined, dict.fromkeys(combined, RISK), {"HELD": 0.10}, dict.fromkeys(combined, 5.0), max_positions=1
     )
 
     assert weights["HELD"] > 0

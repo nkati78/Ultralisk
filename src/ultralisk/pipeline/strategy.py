@@ -36,6 +36,11 @@ CASH_BUFFER = 0.03
 MIN_TRADE_USD = 100.0
 
 
+def half_spread_bps(spreads_bps: list[float]) -> float:
+    """Expected cost of one trade: crossing half the recent average quoted spread."""
+    return mean(spreads_bps[-ADV_DAYS:]) / 2
+
+
 def screen_failure(
     security_type: str,
     closes: list[float],
@@ -95,7 +100,7 @@ def target_weights(
     combined: dict[str, float],
     risk: dict[str, float],
     current: dict[str, float],
-    cost_bps: float,
+    cost_bps: dict[str, float],
     risk_aversion: float = RISK_AVERSION,
     horizon_days: int = HORIZON_DAYS,
     max_positions: int = MAX_POSITIONS,
@@ -112,11 +117,11 @@ def target_weights(
     of moving exceeds the cost. For position slots, a held name is only displaced by one whose
     alpha beats it by more than the cost of switching (sell one, buy the other).
     """
-    cost = cost_bps / 10_000
+    cost = {sid: cost_bps[sid] / 10_000 for sid in combined}
     alpha = expected_returns(combined, risk, horizon_days=horizon_days)
     variance = {sid: risk[sid] ** 2 * horizon_days for sid in combined}
     held = {sid for sid, w in current.items() if w > 0}
-    slot_score = {sid: a + (2 * cost if sid in held else 0.0) for sid, a in alpha.items()}
+    slot_score = {sid: a + (2 * cost[sid] if sid in held else 0.0) for sid, a in alpha.items()}
     eligible = set(sorted(slot_score, key=lambda sid: -slot_score[sid])[:max_positions])
 
     def weights_at(mu: float) -> dict[str, float]:
@@ -128,8 +133,8 @@ def target_weights(
                 continue
             w0 = current.get(sid, 0.0)
             scale = 2 * risk_aversion * variance[sid]
-            buy_up_to = (alpha[sid] - mu - cost) / scale  # buying beyond this costs more than it earns
-            sell_down_to = (alpha[sid] - mu + cost) / scale  # selling below this saves less than it costs
+            buy_up_to = (alpha[sid] - mu - cost[sid]) / scale  # buying beyond this costs more than it earns
+            sell_down_to = (alpha[sid] - mu + cost[sid]) / scale  # selling below this saves less than it costs
             w = min(max(w0, buy_up_to), sell_down_to)
             out[sid] = min(max(w, 0.0), max_weight)
         return out
@@ -137,7 +142,7 @@ def target_weights(
     budget = 1.0 - cash_buffer
     weights = weights_at(0.0)
     if sum(weights.values()) > budget:
-        lo, hi = 0.0, max(alpha.values()) + cost
+        lo, hi = 0.0, max(alpha.values()) + max(cost.values())
         for _ in range(40):
             mid = (lo + hi) / 2
             if sum(weights_at(mid).values()) > budget:
@@ -199,6 +204,9 @@ def build_premarket_pipeline(provider: DummyDataProvider) -> Orchestrator:
                 state.universe.remove(ticker)
                 del state.security_ids[ticker], state.prices[sid], state.volumes[sid], state.spreads[sid]
 
+    def cost_model(state: PipelineState) -> None:
+        state.cost_bps = {sid: half_spread_bps(s) for sid, s in state.spreads.items()}
+
     def risk_model(state: PipelineState) -> None:
         state.risk = {sid: stdev(returns(p)) for sid, p in state.prices.items()}
 
@@ -230,9 +238,10 @@ def build_premarket_pipeline(provider: DummyDataProvider) -> Orchestrator:
         Stage("symbology", symbology, ("universe",)),
         Stage("market_data", market_data, ("symbology",)),
         Stage("screen", screen, ("market_data",)),
+        Stage("cost_model", cost_model, ("screen",)),
         Stage("risk_model", risk_model, ("screen",)),
         Stage("data_lake", data_lake, ("screen",)),
         Stage("signal_lake", signal_lake, ("data_lake",)),
         Stage("combined_signal", combined_signal, ("signal_lake",)),
-        Stage("audit", audit, ("combined_signal", "risk_model")),
+        Stage("audit", audit, ("combined_signal", "risk_model", "cost_model")),
     ])

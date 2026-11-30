@@ -19,7 +19,7 @@ pytest                    # run tests (testpaths = tests/)
 
 - `orchestrator.py` — `Stage` (name, fn, dependencies) + `Orchestrator`, which orders stages with `graphlib.TopologicalSorter`.
 - `state.py` — `PipelineState`: what the pre-market run prepares for one trading day. Uses closes through the *previous* trading day only.
-- `strategy.py` — the current strategy. Pure functions (`screen_failure`, `compute_signals`, `combine`, `expected_returns`, `target_weights`, `trades_to_make`) shared by pre-market and intraday, plus `build_premarket_pipeline(provider)`: universe → symbology → market_data → screen → (risk_model ‖ data_lake → signal_lake) → combined_signal → audit.
+- `strategy.py` — the current strategy. Pure functions (`screen_failure`, `compute_signals`, `combine`, `expected_returns`, `target_weights`, `trades_to_make`) shared by pre-market and intraday, plus `build_premarket_pipeline(provider)`: universe → symbology → market_data → screen → (cost_model ‖ risk_model ‖ data_lake → signal_lake) → combined_signal → audit.
 
 ### Intraday trading
 
@@ -44,10 +44,10 @@ pytest                    # run tests (testpaths = tests/)
 
 - Data is dummy and in-memory (no real vendors, lakes, or real-time feed adapter). Calendar has no holidays.
 - Risk model is per-security volatility only (no covariance).
-- Sized for a ~$10k retail margin account (`run_backtest` defaults: $10k, 5 bps costs). Long-only, no leverage: `target_weights` maximizes alpha·w − λ·variance·w² − cost·|Δw| per name (alpha = IC × vol × score), at most 10 names, 15% cap, ≤97% invested (3% cash buffer); trades under $100 skipped. Short sales are rejected by `Portfolio.trade`.
+- Sized for a ~$10k retail margin account (`run_backtest` defaults: $10k, half-spread costs; `cost_bps=` sets a flat override, 0 for gross). Long-only, no leverage: `target_weights` maximizes alpha·w − λ·variance·w² − cost·|Δw| per name (alpha = IC × vol × score), at most 10 names, 15% cap, ≤97% invested (3% cash buffer); trades under $100 skipped. Short sales are rejected by `Portfolio.trade`.
 - Candidates are SPX ∪ NDX members (`CANDIDATE_INDEXES`); production needs a vendor with point-in-time index membership. Screens (common stock, ≥60 days history, price ≥ $5, 20-day ADV ≥ $50M, 20-day avg quoted spread ≤ 5 bps, market cap ≥ $1B) are hard-coded constants in `strategy.py`. Shares outstanding is constant per security in the dummy.
-- Optimizer uses diagonal risk only, and IC = 0.05, horizon = 5 days, λ = 2 are assumptions, not estimated. Costs are flat bps (spread proxy): no commissions, regulatory fees, impact, taxes, or wash-sale tracking. Turnover is ~34%/day at 5 bps.
-- Fills are at the next bar's price with no slippage or market impact; flat `cost_bps` only.
+- Optimizer uses diagonal risk only, and IC = 0.05, horizon = 5 days, λ = 2 are assumptions, not estimated. Costs are half-spread only: no commissions, regulatory fees, impact, taxes, or wash-sale tracking. Turnover is ~34%/day at 5 bps.
+- Fills are at the next bar's price with no slippage or market impact. Cost per trade = half the 20-day average quoted spread (`cost_model` stage), not the live spread at fill time.
 - Pre-market stages run sequentially (no parallel branches).
 - Legacy event engine: `SimulatedBroker` fills at `fill_price=0.0`; single strategy only.
 

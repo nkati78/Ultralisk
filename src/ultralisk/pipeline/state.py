@@ -16,6 +16,7 @@ class PipelineState:
     prices: dict[str, list[float]] = field(default_factory=dict)
     volumes: dict[str, list[float]] = field(default_factory=dict)
     spreads: dict[str, list[float]] = field(default_factory=dict)  # bps
+    cost_bps: dict[str, float] = field(default_factory=dict)  # expected cost per trade, bps of notional
     excluded: dict[str, str] = field(default_factory=dict)  # security id -> failed screen
     risk: dict[str, float] = field(default_factory=dict)
     returns: dict[str, list[float]] = field(default_factory=dict)

@@ -7,7 +7,7 @@ from ultralisk.data.dummy import DummyDataProvider
 from ultralisk.pipeline.intraday import IntradaySession
 from ultralisk.pipeline.portfolio import Portfolio
 from ultralisk.pipeline.state import PipelineState
-from ultralisk.pipeline.strategy import MIN_TRADE_USD, build_premarket_pipeline
+from ultralisk.pipeline.strategy import ADV_DAYS, MIN_TRADE_USD, build_premarket_pipeline, half_spread_bps
 
 TRADING_DAYS_PER_YEAR = 252
 
@@ -34,7 +34,7 @@ def run_backtest(
     start: date,
     end: date,
     min_trade_usd: float = MIN_TRADE_USD,
-    cost_bps: float = 5.0,  # bid-ask spread on liquid large caps; commissions assumed zero
+    cost_bps: float | None = None,  # None: half each name's quoted spread; a number: flat cost (0 = gross)
     initial_cash: float = 10_000.0,
 ) -> BacktestResult:
     """For each trading day: pre-market run, exit holdings that left the universe at their last
@@ -49,7 +49,8 @@ def run_backtest(
         universe = list(premarket.combined_signal)
 
         for sid in [s for s in portfolio.shares if s not in universe]:
-            portfolio.trade(sid, -portfolio.shares[sid], provider.price_history(sid, day, 1)[-1], cost_bps)
+            exit_cost = half_spread_bps(provider.spread_history(sid, day, ADV_DAYS)) if cost_bps is None else cost_bps
+            portfolio.trade(sid, -portfolio.shares[sid], provider.price_history(sid, day, 1)[-1], exit_cost)
 
         session = IntradaySession(premarket, portfolio, min_trade_usd, cost_bps)
         bars_by_id = {sid: provider.intraday_bars(sid, day) for sid in universe}

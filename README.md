@@ -10,7 +10,8 @@ See [docs/VISION.md](docs/VISION.md) for the target design.
 **Pre-market** prepares everything that changes slowly, using closes through the previous trading day:
 
 ```
-universe -> symbology -> market_data -> screen -> ┬ risk_model
+universe -> symbology -> market_data -> screen -> ┬ cost_model
+                                                  ├ risk_model
                                                   └ data_lake -> signal_lake
          -> combined_signal -> audit
 ```
@@ -23,6 +24,7 @@ universe -> symbology -> market_data -> screen -> ┬ risk_model
 | `screen` | Keeps common stock with ≥60 days of history, price ≥ $5, 20-day avg dollar volume ≥ $50M, 20-day avg bid-ask spread ≤ 5 bps, market cap ≥ $1B |
 | `risk_model` | Per-security volatility |
 | `data_lake` / `signal_lake` | Returns, then signals (20-day momentum, 5-day reversal) |
+| `cost_model` | Expected cost per trade: half the 20-day average quoted spread |
 | `combined_signal` | Averages signal z-scores into one forecast per security |
 | `audit` | Stops the day if any data is missing or invalid |
 
@@ -42,7 +44,7 @@ from datetime import date
 from ultralisk.backtest.runner import run_backtest
 from ultralisk.data.dummy import DummyDataProvider
 
-result = run_backtest(DummyDataProvider(), start=date(2024, 1, 1), end=date(2024, 12, 31))  # $10k, 5 bps costs
+result = run_backtest(DummyDataProvider(), start=date(2024, 1, 1), end=date(2024, 12, 31))  # $10k, half-spread costs
 print(result.summary)  # total/annual return, vol, Sharpe, max drawdown, turnover
 result.daily           # one record per trading day
 ```

@@ -31,13 +31,14 @@ class IntradaySession:
         premarket: PipelineState,
         portfolio: Portfolio,
         min_trade_usd: float = MIN_TRADE_USD,
-        cost_bps: float = 5.0,
+        cost_bps: float | None = None,
     ) -> None:
         self._premarket = premarket
         self._universe = list(premarket.combined_signal)
         self.portfolio = portfolio
         self._min_trade_usd = min_trade_usd
-        self._cost_bps = cost_bps
+        # Per-security half-spread from the pre-market cost model, unless a flat cost overrides it.
+        self._cost_bps = premarket.cost_bps if cost_bps is None else dict.fromkeys(self._universe, cost_bps)
         self.prices: dict[str, float] = {}
         self._pending: dict[str, float] = {}
         self.fills: list[FillEvent] = []
@@ -73,7 +74,7 @@ class IntradaySession:
     def _fill_pending(self, timestamp: datetime, prices: dict[str, float]) -> None:
         for sid, quantity in self._pending.items():
             price = prices[sid]
-            self.portfolio.trade(sid, quantity, price, self._cost_bps)
+            self.portfolio.trade(sid, quantity, price, self._cost_bps[sid])
             self.fills.append(FillEvent(
                 symbol=sid,
                 timestamp=timestamp,

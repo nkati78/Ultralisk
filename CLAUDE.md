@@ -51,6 +51,12 @@ pytest                    # run tests (testpaths = tests/)
 - Pre-market stages run sequentially (no parallel branches).
 - Legacy event engine: `SimulatedBroker` fills at `fill_price=0.0`; single strategy only.
 
+## Strategy doc
+
+"Ultralisk: Strategy & Assumptions" (https://claude.ai/artifact/HXJ3BiEb3J4XtdTt38TtnU) is the readable summary of the strategy, trading day, assumptions/parameters, latest backtest results, and what isn't built yet. Edit it via the Claude Docs connector: project `85cd0810-0ec3-48bb-a0de-d5db44c118f9`, prose node `d122764a-ffa5`.
+
+Whenever a change alters anything the doc states (universe, screens, signals, sizing, parameters, costs, account rules, execution, data, results, open items), update the doc in the same task, before committing. Add sections when new components appear; tick or remove "Not built yet" items as they ship. Read the doc first (it may have been edited by hand) and change only what is affected.
+
 ## Git workflow
 
 This overrides the global "don't commit unless asked" rule for this repo.

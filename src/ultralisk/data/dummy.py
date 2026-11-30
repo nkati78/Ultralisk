@@ -38,6 +38,7 @@ DEFAULT_SECURITIES: tuple[DummySecurity, ...] = (
     DummySecurity("JJJ", "SEC0010", date(2020, 1, 1), start_price=2.0, avg_volume=20_000_000.0),
     DummySecurity("KKK", "SEC0011", date(2020, 1, 1), avg_volume=20_000.0),
     DummySecurity("LLL", "SEC0012", date(2020, 1, 1), avg_volume=200_000.0, shares_outstanding=5_000_000.0),
+    *(DummySecurity(f"S{i:02d}", f"SEC{i:04d}", date(2020, 1, 1)) for i in range(13, 33)),
 )
 
 

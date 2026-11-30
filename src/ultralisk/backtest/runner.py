@@ -7,7 +7,7 @@ from ultralisk.data.dummy import DummyDataProvider
 from ultralisk.pipeline.intraday import IntradaySession
 from ultralisk.pipeline.portfolio import Portfolio
 from ultralisk.pipeline.state import PipelineState
-from ultralisk.pipeline.strategy import build_premarket_pipeline
+from ultralisk.pipeline.strategy import MIN_TRADE_USD, build_premarket_pipeline
 
 TRADING_DAYS_PER_YEAR = 252
 
@@ -33,9 +33,9 @@ def run_backtest(
     provider: DummyDataProvider,
     start: date,
     end: date,
-    no_trade_band: float = 0.02,
-    cost_bps: float = 0.0,
-    initial_cash: float = 1_000_000.0,
+    min_trade_usd: float = MIN_TRADE_USD,
+    cost_bps: float = 5.0,  # bid-ask spread on liquid large caps; commissions assumed zero
+    initial_cash: float = 10_000.0,
 ) -> BacktestResult:
     """For each trading day: pre-market run, exit holdings that left the universe at their last
     close, then trade the day bar by bar on intraday prices."""
@@ -51,7 +51,7 @@ def run_backtest(
         for sid in [s for s in portfolio.shares if s not in universe]:
             portfolio.trade(sid, -portfolio.shares[sid], provider.price_history(sid, day, 1)[-1], cost_bps)
 
-        session = IntradaySession(premarket, portfolio, no_trade_band, cost_bps)
+        session = IntradaySession(premarket, portfolio, min_trade_usd, cost_bps)
         bars_by_id = {sid: provider.intraday_bars(sid, day) for sid in universe}
         for snapshot in zip(*bars_by_id.values()):
             session.on_market_events(list(snapshot))

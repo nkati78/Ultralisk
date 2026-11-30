@@ -30,10 +30,10 @@ universe -> symbology -> market_data -> screen -> ┬ risk_model
 
 1. Fill the orders decided on the previous update, at the new prices.
 2. Recompute signals with the live price as today's provisional close.
-3. Target weights (long-only): positive signals ÷ volatility, scaled to 100% invested; the rest target 0.
-4. Compare against current weights (shares × live price), and queue orders for positions outside the no-trade band.
+3. Target weights (long-only): the top 10 positive signals, sized by signal ÷ volatility, each capped at 15%, 97% invested (3% cash buffer); the rest target 0.
+4. Compare against current weights (shares × live price), and queue orders for trades of at least $100.
 
-Orders still pending at the close are cancelled.
+Orders still pending at the close are cancelled. Sizing assumes a ~$10k margin account: no leverage, sale proceeds reusable immediately, no new orders below the $2,000 margin minimum.
 
 ## Running a backtest
 
@@ -42,7 +42,7 @@ from datetime import date
 from ultralisk.backtest.runner import run_backtest
 from ultralisk.data.dummy import DummyDataProvider
 
-result = run_backtest(DummyDataProvider(), start=date(2024, 1, 1), end=date(2024, 12, 31), cost_bps=10)
+result = run_backtest(DummyDataProvider(), start=date(2024, 1, 1), end=date(2024, 12, 31))  # $10k, 5 bps costs
 print(result.summary)  # total/annual return, vol, Sharpe, max drawdown, turnover
 result.daily           # one record per trading day
 ```

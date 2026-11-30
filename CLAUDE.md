@@ -19,14 +19,14 @@ pytest                    # run tests (testpaths = tests/)
 
 - `orchestrator.py` — `Stage` (name, fn, dependencies) + `Orchestrator`, which orders stages with `graphlib.TopologicalSorter`.
 - `state.py` — `PipelineState`: what the pre-market run prepares for one trading day. Uses closes through the *previous* trading day only.
-- `strategy.py` — the current strategy. Pure functions (`screen_failure`, `compute_signals`, `combine`, `target_weights`, `trades_outside_band`) shared by pre-market and intraday, plus `build_premarket_pipeline(provider)`: universe → symbology → market_data → screen → (risk_model ‖ data_lake → signal_lake) → combined_signal → audit.
+- `strategy.py` — the current strategy. Pure functions (`screen_failure`, `compute_signals`, `combine`, `target_weights`, `trades_to_make`) shared by pre-market and intraday, plus `build_premarket_pipeline(provider)`: universe → symbology → market_data → screen → (risk_model ‖ data_lake → signal_lake) → combined_signal → audit.
 
 ### Intraday trading
 
-- `pipeline/intraday.py` — `IntradaySession`: per price update, fills orders decided on the previous update at the new price, recomputes signals with the live price as today's provisional close, queues orders for positions outside the no-trade band. Pending orders cancel at close. Consumes `MarketEvent`s, records `FillEvent`s.
+- `pipeline/intraday.py` — `IntradaySession`: per price update, fills orders decided on the previous update at the new price, recomputes signals with the live price as today's provisional close, queues orders for trades of at least `min_trade_usd`. Assumes a margin account: proceeds reusable immediately, intraday round trips allowed, no orders below $2,000 equity. Pending orders cancel at close. Consumes `MarketEvent`s, records `FillEvent`s.
 - `pipeline/portfolio.py` — `Portfolio`: shares + cash; weights derive from live prices, so they drift with price moves. Costs charged in bps of notional.
 - `backtest/runner.py` — `run_backtest(provider, start, end, ...)`: per trading day, pre-market run → exit holdings that left the universe at last close → feed 5-minute bars to an `IntradaySession`. Returns daily records + summary (Sharpe, vol, drawdown, turnover).
-- `data/dummy.py` — `DummyDataProvider`: deterministic, point-in-time synthetic data. Trading days = weekdays; daily closes; 5-minute bars (09:35–16:00) pinned to each day's close. Includes a delisted and a late-listed security, plus one security failing each screen (ETF, sub-$5, illiquid, small cap). Stand-in for real vendors and a real-time feed.
+- `data/dummy.py` — `DummyDataProvider`: deterministic, point-in-time synthetic data. Trading days = weekdays; daily closes; 5-minute bars (09:35–16:00) pinned to each day's close. Includes a delisted and a late-listed security, plus one security failing each screen (ETF, sub-$5, illiquid, small cap) and 20 ordinary stocks. Stand-in for real vendors and a real-time feed.
 
 ### Legacy event engine (unused by the pipeline)
 
@@ -44,9 +44,9 @@ pytest                    # run tests (testpaths = tests/)
 
 - Data is dummy and in-memory (no real vendors, lakes, or real-time feed adapter). Calendar has no holidays.
 - Risk model is per-security volatility only (no covariance).
-- Long-only, fully invested: positive signals sized by signal/vol, summing to 100%; short sales are rejected by `Portfolio.trade`.
+- Sized for a ~$10k retail margin account (`run_backtest` defaults: $10k, 5 bps costs). Long-only, no leverage: top 10 positive signals sized by signal/vol, each capped at 15%, 97% invested (3% cash buffer); trades under $100 skipped. Short sales are rejected by `Portfolio.trade`.
 - Screens (common stock, ≥60 days history, price ≥ $5, 20-day ADV ≥ $10M, market cap ≥ $1B) are hard-coded constants in `strategy.py`. Shares outstanding is constant per security in the dummy.
-- Rebalance is signal/vol weights plus a no-trade band, not an optimizer (no λ, no cost model in decisions, no position limits). Re-deciding every bar produces very high turnover (~220%/day).
+- Rebalance is rule-based sizing, not an optimizer (no λ, no cost model in decisions, no position limits). Re-deciding every bar produces very high turnover (~190%/day).
 - Fills are at the next bar's price with no slippage or market impact; flat `cost_bps` only.
 - Pre-market stages run sequentially (no parallel branches).
 - Legacy event engine: `SimulatedBroker` fills at `fill_price=0.0`; single strategy only.

@@ -10,7 +10,7 @@ from ultralisk.pipeline.intraday import IntradaySession
 from ultralisk.pipeline.orchestrator import Orchestrator, Stage
 from ultralisk.pipeline.portfolio import Portfolio
 from ultralisk.pipeline.state import PipelineState
-from ultralisk.pipeline.strategy import build_premarket_pipeline, target_weights, trades_outside_band
+from ultralisk.pipeline.strategy import build_premarket_pipeline, target_weights, trades_to_make
 
 DAY = date(2025, 6, 4)  # a Wednesday
 
@@ -104,21 +104,45 @@ def test_screens_exclude_securities_that_fail_criteria() -> None:
 
 # --- trade rules ---
 
-def test_no_trade_band_skips_small_trades_but_not_exits() -> None:
-    targets = {"A": 0.30, "B": -0.20}
-    current = {"A": 0.29, "B": -0.25, "GONE": 0.001}
+def test_min_trade_size_skips_small_trades_but_not_exits() -> None:
+    targets = {"A": 0.30, "B": 0.20}
+    current = {"A": 0.295, "B": 0.25, "GONE": 0.001}
 
-    trades = trades_outside_band(targets, current, no_trade_band=0.02)
+    trades = trades_to_make(targets, current, nav=10_000.0, min_trade_usd=100.0)
 
-    assert trades.keys() == {"B", "GONE"}
-    assert trades["B"] == pytest.approx(0.05)
+    assert trades.keys() == {"B", "GONE"}  # A's $50 trade is skipped
+    assert trades["B"] == pytest.approx(-0.05)
     assert trades["GONE"] == pytest.approx(-0.001)
 
 
-def test_target_weights_are_long_only_and_fully_invested() -> None:
-    weights = target_weights({"A": 1.0, "B": 0.5, "C": -1.5}, {"A": 0.02, "B": 0.01, "C": 0.02})
+def test_target_weights_are_long_only_and_keep_a_cash_buffer() -> None:
+    weights = target_weights(
+        {"A": 1.0, "B": 0.5, "C": -1.5}, {"A": 0.02, "B": 0.01, "C": 0.02}, max_weight=1.0, cash_buffer=0.04
+    )
 
-    assert weights == pytest.approx({"A": 0.5, "B": 0.5, "C": 0.0})
+    assert weights == pytest.approx({"A": 0.48, "B": 0.48, "C": 0.0})
+
+
+def test_target_weights_hold_only_the_top_n_signals() -> None:
+    combined = {"A": 3.0, "B": 2.0, "C": 1.0, "D": 0.5}
+
+    weights = target_weights(combined, dict.fromkeys(combined, 0.01), max_positions=2, max_weight=1.0, cash_buffer=0.0)
+
+    assert weights == pytest.approx({"A": 0.6, "B": 0.4, "C": 0.0, "D": 0.0})
+
+
+def test_target_weights_cap_each_position_and_redistribute() -> None:
+    combined = {"A": 8.0, "B": 1.0, "C": 1.0}
+
+    weights = target_weights(combined, dict.fromkeys(combined, 0.01), max_weight=0.5, cash_buffer=0.0)
+
+    assert weights == pytest.approx({"A": 0.5, "B": 0.25, "C": 0.25})
+
+
+def test_target_weights_leave_cash_when_every_name_is_capped() -> None:
+    weights = target_weights({"A": 1.0, "B": 1.0}, {"A": 0.01, "B": 0.01}, max_weight=0.15, cash_buffer=0.0)
+
+    assert weights == pytest.approx({"A": 0.15, "B": 0.15})
 
 
 # --- portfolio ---
@@ -183,6 +207,16 @@ def test_pending_orders_are_cancelled_at_close() -> None:
     assert session.fills == []
 
 
+def test_no_orders_below_margin_minimum_equity() -> None:
+    provider = DummyDataProvider()
+    premarket = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
+    session = IntradaySession(premarket, Portfolio(cash=1_999.0))
+
+    session.on_market_events([provider.intraday_bars(sid, DAY)[0] for sid in premarket.combined_signal])
+
+    assert session._pending == {}
+
+
 # --- backtest ---
 
 def test_backtest_runs_through_a_delisting() -> None:
@@ -190,9 +224,8 @@ def test_backtest_runs_through_a_delisting() -> None:
 
     assert [d.day for d in result.daily] == DummyDataProvider().trading_days(date(2024, 6, 17), date(2024, 7, 12))
     assert all(d.nav > 0 for d in result.daily)
-    after_delisting = [d for d in result.daily if d.day >= date(2024, 7, 1)]
-    assert after_delisting and all(d.gross_exposure == pytest.approx(1.0, abs=0.1) for d in after_delisting)
     assert all(d.net_exposure == pytest.approx(d.gross_exposure) for d in result.daily)  # long-only
+    assert all(0.85 < d.gross_exposure <= 1.0 for d in result.daily)  # invested, never leveraged
     assert set(result.summary) == {
         "total_return", "annual_return", "annual_vol", "sharpe", "max_drawdown", "avg_daily_turnover",
     }

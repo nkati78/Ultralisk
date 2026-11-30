@@ -3,7 +3,16 @@ from datetime import datetime
 from ultralisk.core.events import FillEvent, MarketEvent, OrderSide
 from ultralisk.pipeline.portfolio import Portfolio
 from ultralisk.pipeline.state import PipelineState
-from ultralisk.pipeline.strategy import combine, compute_signals, returns, target_weights, trades_outside_band
+from ultralisk.pipeline.strategy import (
+    MIN_TRADE_USD,
+    combine,
+    compute_signals,
+    returns,
+    target_weights,
+    trades_to_make,
+)
+
+MIN_MARGIN_EQUITY_USD = 2_000.0  # FINRA minimum equity for a margin account
 
 
 class IntradaySession:
@@ -11,20 +20,23 @@ class IntradaySession:
 
     On each price update: fill the orders decided on the previous update at the new prices,
     recompute signals with the live price as today's provisional close, then queue orders for
-    every position outside the no-trade band. Orders still pending at the close are cancelled.
+    every trade of at least `min_trade_usd`. Orders still pending at the close are cancelled.
+
+    Assumes a margin account: sale proceeds can be reused immediately (no settlement wait) and
+    intraday round trips are allowed. Below the margin minimum equity, no new orders are placed.
     """
 
     def __init__(
         self,
         premarket: PipelineState,
         portfolio: Portfolio,
-        no_trade_band: float = 0.02,
-        cost_bps: float = 0.0,
+        min_trade_usd: float = MIN_TRADE_USD,
+        cost_bps: float = 5.0,
     ) -> None:
         self._premarket = premarket
         self._universe = list(premarket.combined_signal)
         self.portfolio = portfolio
-        self._no_trade_band = no_trade_band
+        self._min_trade_usd = min_trade_usd
         self._cost_bps = cost_bps
         self.prices: dict[str, float] = {}
         self._pending: dict[str, float] = {}
@@ -50,8 +62,10 @@ class IntradaySession:
         }
         targets = target_weights(combine(compute_signals(live_returns)), self._premarket.risk)
         nav = self.portfolio.value(self.prices)
+        if nav < MIN_MARGIN_EQUITY_USD:
+            return
         current = self.portfolio.weights(self.prices)
-        for sid, delta in trades_outside_band(targets, current, self._no_trade_band).items():
+        for sid, delta in trades_to_make(targets, current, nav, self._min_trade_usd).items():
             self._pending[sid] = delta * nav / self.prices[sid]
 
     def _fill_pending(self, timestamp: datetime, prices: dict[str, float]) -> None:

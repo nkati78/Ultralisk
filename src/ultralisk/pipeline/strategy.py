@@ -20,6 +20,12 @@ ADV_DAYS = 20
 MIN_ADV_USD = 10_000_000.0  # average daily dollar volume
 MIN_MARKET_CAP = 1_000_000_000.0
 
+# Position sizing, for a retail-sized (~$10k) margin account. No leverage: invested weight < 100%.
+MAX_POSITIONS = 10
+MAX_WEIGHT = 0.15
+CASH_BUFFER = 0.03
+MIN_TRADE_USD = 100.0
+
 
 def screen_failure(
     security_type: str, closes: list[float], volumes: list[float], shares_outstanding: float
@@ -59,23 +65,45 @@ def combine(signals: dict[str, dict[str, float]]) -> dict[str, float]:
     return {sid: mean(z[sid] for z in zscores) for sid in zscores[0]}
 
 
-def target_weights(combined: dict[str, float], risk: dict[str, float]) -> dict[str, float]:
-    """Long-only and fully invested: positive signals sized by signal / volatility, scaled to
-    sum to 100% of the book. Non-positive signals get a target of 0 (hold none)."""
-    raw = {sid: max(s, 0.0) / risk[sid] for sid, s in combined.items()}
-    total = sum(raw.values())
-    return {sid: w / total for sid, w in raw.items()}
-
-
-def trades_outside_band(
-    targets: dict[str, float], current: dict[str, float], no_trade_band: float
+def target_weights(
+    combined: dict[str, float],
+    risk: dict[str, float],
+    max_positions: int = MAX_POSITIONS,
+    max_weight: float = MAX_WEIGHT,
+    cash_buffer: float = CASH_BUFFER,
 ) -> dict[str, float]:
-    """Weight changes to make. Skips changes smaller than the band, except exits of
-    holdings that have no target (they always trade)."""
+    """Long-only: the top `max_positions` positive signals, sized by signal / volatility, each
+    capped at `max_weight`, investing 1 - `cash_buffer` of the book. Everything else targets 0.
+
+    Weight cut by the cap is redistributed to uncapped names; if every name hits the cap,
+    the remainder stays in cash.
+    """
+    ranked = sorted((sid for sid, s in combined.items() if s > 0), key=lambda sid: -combined[sid])
+    raw = {sid: combined[sid] / risk[sid] for sid in ranked[:max_positions]}
+    budget = 1.0 - cash_buffer
+    weights: dict[str, float] = {}
+    while raw and budget > 0:
+        scale = budget / sum(raw.values())
+        over = {sid for sid, w in raw.items() if w * scale > max_weight}
+        if not over:
+            weights.update({sid: w * scale for sid, w in raw.items()})
+            break
+        for sid in over:
+            weights[sid] = max_weight
+            budget -= max_weight
+            del raw[sid]
+    return {sid: weights.get(sid, 0.0) for sid in combined}
+
+
+def trades_to_make(
+    targets: dict[str, float], current: dict[str, float], nav: float, min_trade_usd: float = MIN_TRADE_USD
+) -> dict[str, float]:
+    """Weight changes to make. Skips trades smaller than `min_trade_usd`, except exits of
+    holdings that have no target (they left the universe, so they always trade)."""
     trades: dict[str, float] = {}
     for sid in sorted(targets.keys() | current.keys()):
         delta = targets.get(sid, 0.0) - current.get(sid, 0.0)
-        if abs(delta) >= no_trade_band or sid not in targets:
+        if abs(delta) * nav >= min_trade_usd or sid not in targets:
             trades[sid] = delta
     return trades
 

@@ -20,7 +20,7 @@ universe -> symbology -> market_data -> screen -> ┬ risk_model
 | `universe` | Candidates: point-in-time members of the S&P 500 (SPX) or Nasdaq-100 (NDX, tracked by QQQ), including later-removed names |
 | `symbology` | Maps vendor tickers to permanent security IDs |
 | `market_data` | Daily close and volume history per security |
-| `screen` | Keeps common stock with ≥60 days of history, price ≥ $5, 20-day avg dollar volume ≥ $10M, market cap ≥ $1B |
+| `screen` | Keeps common stock with ≥60 days of history, price ≥ $5, 20-day avg dollar volume ≥ $50M, 20-day avg bid-ask spread ≤ 5 bps, market cap ≥ $1B |
 | `risk_model` | Per-security volatility |
 | `data_lake` / `signal_lake` | Returns, then signals (20-day momentum, 5-day reversal) |
 | `combined_signal` | Averages signal z-scores into one forecast per security |

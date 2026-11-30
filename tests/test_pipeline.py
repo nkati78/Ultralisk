@@ -105,6 +105,7 @@ def test_screens_exclude_securities_that_fail_criteria() -> None:
         "SEC0010": "price",
         "SEC0011": "liquidity",
         "SEC0012": "market_cap",
+        "SEC0028": "spread",
     }
     assert not state.excluded.keys() & state.combined_signal.keys()
 

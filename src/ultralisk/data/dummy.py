@@ -33,12 +33,13 @@ class DummySecurity:
     delisted: date | None = None
     security_type: str = "common"
     start_price: float = 100.0
-    avg_volume: float = 1_000_000.0  # shares per day
+    avg_volume: float = 3_000_000.0  # shares per day
+    avg_spread_bps: float = 2.0  # quoted bid-ask spread, in bps of the mid price
     shares_outstanding: float = 100_000_000.0
     indexes: tuple[IndexMembership, ...] = SPX
 
 
-# III-LLL are index members here only so each universe screen has something to exclude.
+# III-LLL and S28 are index members here only so each universe screen has something to exclude.
 DEFAULT_SECURITIES: tuple[DummySecurity, ...] = (
     DummySecurity("AAA", "SEC0001", date(2020, 1, 1), indexes=SPX_NDX),
     DummySecurity("BBB", "SEC0002", date(2020, 1, 1), indexes=SPX_NDX),
@@ -51,8 +52,9 @@ DEFAULT_SECURITIES: tuple[DummySecurity, ...] = (
     DummySecurity("III", "SEC0009", date(2020, 1, 1), security_type="etf"),
     DummySecurity("JJJ", "SEC0010", date(2020, 1, 1), start_price=2.0, avg_volume=20_000_000.0),
     DummySecurity("KKK", "SEC0011", date(2020, 1, 1), avg_volume=20_000.0),
-    DummySecurity("LLL", "SEC0012", date(2020, 1, 1), avg_volume=200_000.0, shares_outstanding=5_000_000.0),
-    *(DummySecurity(f"S{i:02d}", f"SEC{i:04d}", date(2020, 1, 1)) for i in range(13, 29)),
+    DummySecurity("LLL", "SEC0012", date(2020, 1, 1), avg_volume=2_000_000.0, shares_outstanding=5_000_000.0),
+    *(DummySecurity(f"S{i:02d}", f"SEC{i:04d}", date(2020, 1, 1)) for i in range(13, 28)),
+    DummySecurity("S28", "SEC0028", date(2020, 1, 1), avg_spread_bps=12.0),
     DummySecurity("S29", "SEC0029", date(2020, 1, 1), indexes=NDX),
     DummySecurity("S30", "SEC0030", date(2020, 1, 1), indexes=NDX),
     DummySecurity("S31", "SEC0031", date(2020, 1, 1), indexes=()),  # in neither index
@@ -73,7 +75,7 @@ class DummyDataProvider:
         self._by_id = {s.security_id: s for s in securities}
         self._seed = seed
         self._paths: dict[str, tuple[list[date], list[float]]] = {}
-        self._volumes: dict[str, list[float]] = {}
+        self._noise: dict[tuple[str, str], list[float]] = {}
 
     def trading_days(self, start: date, end: date) -> list[date]:
         days = (start + timedelta(days=i) for i in range((end - start).days + 1))
@@ -110,7 +112,13 @@ class DummyDataProvider:
         """Daily share volumes, aligned with `price_history` for the same arguments."""
         dates, _ = self._path(security_id)
         end = bisect_right(dates, as_of)
-        return self._volume_path(security_id)[max(0, end - lookback):end]
+        return self._noisy_series(security_id, "volume", self._by_id[security_id].avg_volume)[max(0, end - lookback):end]
+
+    def spread_history(self, security_id: str, as_of: date, lookback: int) -> list[float]:
+        """Daily average quoted bid-ask spread in bps, aligned with `price_history`."""
+        dates, _ = self._path(security_id)
+        end = bisect_right(dates, as_of)
+        return self._noisy_series(security_id, "spread", self._by_id[security_id].avg_spread_bps)[max(0, end - lookback):end]
 
     def security_type(self, security_id: str) -> str:
         return self._by_id[security_id].security_type
@@ -155,10 +163,11 @@ class DummyDataProvider:
             self._paths[security_id] = (dates, prices)
         return self._paths[security_id]
 
-    def _volume_path(self, security_id: str) -> list[float]:
-        if security_id not in self._volumes:
-            security = self._by_id[security_id]
-            rng = random.Random(f"{self._seed}:{security_id}:volume")
+    def _noisy_series(self, security_id: str, name: str, level: float) -> list[float]:
+        """One value per trading day: `level` with seeded lognormal noise."""
+        key = (security_id, name)
+        if key not in self._noise:
+            rng = random.Random(f"{self._seed}:{security_id}:{name}")
             dates, _ = self._path(security_id)
-            self._volumes[security_id] = [security.avg_volume * math.exp(rng.gauss(0.0, 0.3)) for _ in dates]
-        return self._volumes[security_id]
+            self._noise[key] = [level * math.exp(rng.gauss(0.0, 0.3)) for _ in dates]
+        return self._noise[key]

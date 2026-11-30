@@ -19,8 +19,9 @@ CANDIDATE_INDEXES = ("SPX", "NDX")
 # Universe screens, all evaluated on data through the previous close.
 ALLOWED_SECURITY_TYPES = ("common",)
 MIN_PRICE = 5.0
-ADV_DAYS = 20
-MIN_ADV_USD = 10_000_000.0  # average daily dollar volume
+ADV_DAYS = 20  # window for the liquidity and spread averages
+MIN_ADV_USD = 50_000_000.0  # average daily dollar volume
+MAX_SPREAD_BPS = 5.0  # average quoted bid-ask spread
 MIN_MARKET_CAP = 1_000_000_000.0
 
 # Return forecast. IC is an assumption, not yet estimated: fix it in-sample before research use.
@@ -36,7 +37,11 @@ MIN_TRADE_USD = 100.0
 
 
 def screen_failure(
-    security_type: str, closes: list[float], volumes: list[float], shares_outstanding: float
+    security_type: str,
+    closes: list[float],
+    volumes: list[float],
+    spreads_bps: list[float],
+    shares_outstanding: float,
 ) -> str | None:
     """The first screen a security fails, or None if it passes them all."""
     if security_type not in ALLOWED_SECURITY_TYPES:
@@ -47,6 +52,8 @@ def screen_failure(
         return "price"
     if mean(c * v for c, v in zip(closes[-ADV_DAYS:], volumes[-ADV_DAYS:])) < MIN_ADV_USD:
         return "liquidity"
+    if mean(spreads_bps[-ADV_DAYS:]) > MAX_SPREAD_BPS:
+        return "spread"
     if closes[-1] * shares_outstanding < MIN_MARKET_CAP:
         return "market_cap"
     return None
@@ -172,6 +179,10 @@ def build_premarket_pipeline(provider: DummyDataProvider) -> Orchestrator:
             sid: provider.volume_history(sid, last_close, LOOKBACK_DAYS)
             for sid in state.security_ids.values()
         }
+        state.spreads = {
+            sid: provider.spread_history(sid, last_close, LOOKBACK_DAYS)
+            for sid in state.security_ids.values()
+        }
 
     def screen(state: PipelineState) -> None:
         last_close = provider.previous_trading_day(state.as_of)
@@ -180,12 +191,13 @@ def build_premarket_pipeline(provider: DummyDataProvider) -> Orchestrator:
                 provider.security_type(sid),
                 state.prices[sid],
                 state.volumes[sid],
+                state.spreads[sid],
                 provider.shares_outstanding(sid, last_close),
             )
             if failure:
                 state.excluded[sid] = failure
                 state.universe.remove(ticker)
-                del state.security_ids[ticker], state.prices[sid], state.volumes[sid]
+                del state.security_ids[ticker], state.prices[sid], state.volumes[sid], state.spreads[sid]
 
     def risk_model(state: PipelineState) -> None:
         state.risk = {sid: stdev(returns(p)) for sid, p in state.prices.items()}

@@ -1,13 +1,17 @@
-"""The unattended live day, run on dummy data with a simulated clock and a fake broker."""
+﻿"""The unattended live day, run on dummy data with a simulated clock and a fake broker."""
 
+import json
 from datetime import date, datetime, time
+from pathlib import Path
 
 import pytest
 
 from ultralisk.data.alpaca import EASTERN
 from ultralisk.data.dummy import DummyDataProvider
-from ultralisk.execution.alpaca import AccountSummary
+from ultralisk.execution.alpaca import AccountSummary, OrderRecord
 from ultralisk.live import decision_times, run_trading_day
+
+SLIPPAGE = 0.0001  # the fake broker fills 1 bp worse than the last price
 
 DAY = date(2025, 6, 4)  # a Wednesday
 
@@ -39,6 +43,7 @@ class FakeBroker:
         self.shares = dict(shares or {})
         self.reject = reject or set()
         self.orders: list[tuple[str, float]] = []
+        self.records: list[OrderRecord] = []
         self.cancels = 0
         self.provider = FakeLiveProvider()
 
@@ -55,7 +60,12 @@ class FakeBroker:
             raise RuntimeError("asset not fractionable")
         assert quantity > 0 or -quantity <= self.shares.get(security_id, 0.0) + 1e-9, "sold more than held"
         self.orders.append((security_id, quantity))
-        price = self.provider.latest_prices([security_id])[security_id]
+        price = self.provider.latest_prices([security_id])[security_id] * (1 + SLIPPAGE * (1 if quantity > 0 else -1))
+        self.records.append(OrderRecord(
+            id=f"order-{len(self.orders)}", symbol=security_id, side="buy" if quantity > 0 else "sell",
+            quantity=abs(quantity), filled_quantity=abs(quantity), fill_price=price, status="filled",
+            submitted_at="", filled_at="",
+        ))
         self.cash -= quantity * price
         self.shares[security_id] = self.shares.get(security_id, 0.0) + quantity
         if abs(self.shares[security_id]) < 1e-9:
@@ -64,6 +74,9 @@ class FakeBroker:
 
     def cancel_all(self) -> None:
         self.cancels += 1
+
+    def order_history(self, after: datetime) -> list[OrderRecord]:
+        return list(self.records)
 
 
 class Clock:
@@ -79,6 +92,7 @@ class Clock:
         self.current = max(self.current, at)
 
 
+
 def test_decision_times_stop_five_minutes_before_an_early_close() -> None:
     times = decision_times(_at(9, 30), _at(13, 0))
 
@@ -86,19 +100,20 @@ def test_decision_times_stop_five_minutes_before_an_early_close() -> None:
     assert len(times) == 41
 
 
-def test_holiday_does_nothing() -> None:
+def test_holiday_does_nothing(tmp_path: Path) -> None:
     broker = FakeBroker()
 
-    run_trading_day(FakeLiveProvider(closed={DAY}), broker, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None)
+    run_trading_day(FakeLiveProvider(closed={DAY}), broker, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path)
 
     assert broker.orders == [] and broker.cancels == 0
+    assert not (tmp_path / "decisions").exists()
 
 
-def test_a_day_trades_long_only_sells_first_and_exits_names_outside_the_universe() -> None:
+def test_a_day_trades_long_only_sells_first_and_exits_names_outside_the_universe(tmp_path: Path) -> None:
     broker = FakeBroker(cash=5_000.0, shares={"GONE": 100.0})  # $5k held in a name not in the universe
     clock = Clock(_at(8, 45))
 
-    run_trading_day(FakeLiveProvider(), broker, now=clock.now, sleep_until=clock.sleep_until)
+    run_trading_day(FakeLiveProvider(), broker, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
 
     assert broker.orders[0] == ("GONE", -100.0)  # sells come first, and the exit sells exactly the holding
     assert "GONE" not in broker.shares
@@ -108,28 +123,55 @@ def test_a_day_trades_long_only_sells_first_and_exits_names_outside_the_universe
     assert clock.waits[0] == _at(9, 35) and clock.waits[-1] == _at(16, 0)
 
 
-def test_a_rejected_order_does_not_stop_the_day() -> None:
+def test_every_decision_is_journaled_with_its_inputs_and_orders(tmp_path: Path) -> None:
+    clock = Clock(_at(8, 45))
+
+    run_trading_day(FakeLiveProvider(), FakeBroker(), now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
+
+    records = [json.loads(line) for line in (tmp_path / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
+    assert len(records) == len(decision_times(_at(9, 30), _at(16, 0)))
+    first = records[0]
+    assert first["time"] == _at(9, 35).isoformat() and first["equity"] == 10_000.0 and first["shares"] == {}
+    assert set(first["targets"]) <= set(first["scores"]) <= set(first["prices"])
+    assert first["orders"] and all(o["quantity"] > 0 and o["order_id"] for o in first["orders"])  # empty book: all buys
+
+
+def test_fills_are_reconciled_against_decision_prices_at_the_close(tmp_path: Path) -> None:
+    broker = FakeBroker()
+
+    run_trading_day(FakeLiveProvider(), broker, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path)
+
+    fills = json.loads((tmp_path / "fills" / f"{DAY}.json").read_text())
+    assert [f["id"] for f in fills] == [r.id for r in broker.records]
+    assert all(f["slippage_bps"] == pytest.approx(1.0) for f in fills)  # 1 bp worse on buys and sells alike
+
+
+def test_a_rejected_order_does_not_stop_the_day(tmp_path: Path) -> None:
     first = FakeBroker()
-    run_trading_day(FakeLiveProvider(), first, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None)
+    run_trading_day(FakeLiveProvider(), first, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path / "1")
     rejected = first.orders[0][0]
 
     broker = FakeBroker(reject={rejected})
-    run_trading_day(FakeLiveProvider(), broker, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None)
+    run_trading_day(FakeLiveProvider(), broker, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path / "2")
 
     assert broker.shares and rejected not in broker.shares
+    journaled = json.loads((tmp_path / "2" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()[0])
+    assert any(o["symbol"] == rejected and o["order_id"] is None and o["error"] for o in journaled["orders"])
 
 
-def test_a_late_start_skips_missed_decisions() -> None:
+def test_a_late_start_skips_missed_decisions(tmp_path: Path) -> None:
     clock = Clock(_at(14, 2))
 
-    run_trading_day(FakeLiveProvider(), FakeBroker(), now=clock.now, sleep_until=clock.sleep_until)
+    run_trading_day(FakeLiveProvider(), FakeBroker(), now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
 
     assert clock.waits[0] == _at(14, 5)
 
 
-def test_dry_run_sends_and_cancels_nothing() -> None:
+def test_dry_run_sends_and_cancels_nothing_but_still_journals(tmp_path: Path) -> None:
     broker = FakeBroker()
 
-    run_trading_day(FakeLiveProvider(), broker, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, dry_run=True)
+    run_trading_day(FakeLiveProvider(), broker, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, dry_run=True, data_dir=tmp_path)
 
     assert broker.orders == [] and broker.cancels == 0
+    assert (tmp_path / "decisions" / f"{DAY}.jsonl").exists()
+    assert not (tmp_path / "fills").exists()

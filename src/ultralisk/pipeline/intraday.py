@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime
 
 from ultralisk.core.events import FillEvent, MarketEvent, OrderSide
@@ -15,6 +16,13 @@ from ultralisk.pipeline.strategy import (
 MIN_MARGIN_EQUITY_USD = 2_000.0  # FINRA minimum equity for a margin account
 
 
+@dataclass(frozen=True)
+class Decision:
+    scores: dict[str, float]  # combined signal at live prices
+    targets: dict[str, float]  # target weight per security (fraction of equity)
+    orders: dict[str, float]  # shares to trade now, negative = sell
+
+
 def decide_orders(
     premarket: PipelineState,
     prices: dict[str, float],
@@ -22,8 +30,9 @@ def decide_orders(
     nav: float,
     cost_bps: dict[str, float],
     min_trade_usd: float = MIN_TRADE_USD,
-) -> dict[str, float]:
-    """Shares to trade now (negative = sell), given live prices and current holdings.
+) -> Decision:
+    """Shares to trade now (negative = sell), given live prices and current holdings, plus the
+    scores and targets behind them.
 
     Shared by the backtest session and live trading, so both decide with the same code.
     Signals use the live price as today's provisional close. Universe names without a live
@@ -31,15 +40,17 @@ def decide_orders(
     minimum equity, nothing trades.
     """
     if nav < MIN_MARGIN_EQUITY_USD:
-        return {}
+        return Decision({}, {}, {})
     universe = [sid for sid in premarket.combined_signal if sid in prices]
     live_returns = {sid: returns(premarket.prices[sid] + [prices[sid]]) for sid in universe}
     current = {sid: q * prices[sid] / nav for sid, q in shares.items()}
-    targets = target_weights(combine(compute_signals(live_returns)), premarket.risk, current, cost_bps)
-    return {
+    scores = combine(compute_signals(live_returns))
+    targets = target_weights(scores, premarket.risk, current, cost_bps)
+    orders = {
         sid: delta * nav / prices[sid]
         for sid, delta in trades_to_make(targets, current, nav, min_trade_usd).items()
     }
+    return Decision(scores, targets, orders)
 
 
 class IntradaySession:
@@ -92,7 +103,7 @@ class IntradaySession:
             self.portfolio.value(self.prices),
             self._cost_bps,
             self._min_trade_usd,
-        )
+        ).orders
 
     def _fill_pending(self, timestamp: datetime, prices: dict[str, float]) -> None:
         for sid, quantity in self._pending.items():

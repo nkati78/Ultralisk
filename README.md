@@ -87,7 +87,10 @@ powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  #
 ```
 
 The scheduled task starts at 08:45 ET each weekday; Ultralisk exits on holidays and stops at the close
-(including 13:00 early closes). Logs go to `var/logs/<date>.log`. The machine must be on and you must
+(including 13:00 early closes). Logs go to `var/logs/<date>.log`. For analysis, each 5-minute decision
+(prices, scores, targets, orders) is appended to `var/decisions/<date>.jsonl`, and after the close the
+day's orders and fills are read back from Alpaca into `var/fills/<date>.json`, with slippage in bps
+against the price seen when deciding. The machine must be on and you must
 be logged on; the process keeps Windows awake while it runs. Paper trading runs on Alpaca's default
 $100k account; position sizes are percentages, so results compare in % terms with a $10k account.
 

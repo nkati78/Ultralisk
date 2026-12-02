@@ -207,3 +207,25 @@ def test_broker_submits_day_market_orders_and_refuses_shorts() -> None:
         ("BBB", 1.5, "buy", "day"),
         ("AAA", 3.0, "sell", "day"),
     ]
+
+
+def test_order_history_pages_past_the_500_limit() -> None:
+    start = datetime(2026, 12, 2, 9, 30, tzinfo=EASTERN)
+    history = [
+        SimpleNamespace(
+            id=f"id-{i}", symbol="AAA", side=SimpleNamespace(value="buy"), qty="2", filled_qty="2" if i % 2 else "0",
+            filled_avg_price="100.5" if i % 2 else None, status=SimpleNamespace(value="filled" if i % 2 else "canceled"),
+            submitted_at=start + timedelta(seconds=i + 1), filled_at=start + timedelta(seconds=i + 1) if i % 2 else None,
+        )
+        for i in range(700)
+    ]
+
+    class Client:
+        def get_orders(self, request: Any) -> list[SimpleNamespace]:
+            return [o for o in history if o.submitted_at > request.after][:request.limit]
+
+    records = AlpacaBroker(Client()).order_history(start)
+
+    assert [r.id for r in records] == [o.id for o in history]
+    assert records[1].fill_price == 100.5 and records[1].filled_quantity == 2.0
+    assert records[0].fill_price is None and records[0].status == "canceled"

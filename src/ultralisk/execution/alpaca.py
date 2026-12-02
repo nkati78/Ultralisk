@@ -1,8 +1,9 @@
-"""Alpaca as the broker: account state, positions, and market orders. Paper trading unless
+﻿"""Alpaca as the broker: account state, positions, and market orders. Paper trading unless
 ALPACA_PAPER_TRADE=false.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from ultralisk.data.alpaca import AlpacaCredentials
@@ -14,6 +15,24 @@ class AccountSummary:
     cash: float
     buying_power: float
     pattern_day_trader: bool  # True means the broker may block intraday round trips under the old $25k rule
+
+
+@dataclass(frozen=True)
+class OrderRecord:
+    """An order as the broker recorded it, including how (and whether) it filled."""
+
+    id: str
+    symbol: str
+    side: str  # "buy" or "sell"
+    quantity: float
+    filled_quantity: float
+    fill_price: float | None  # average fill price; None if nothing filled
+    status: str
+    submitted_at: str
+    filled_at: str | None
+
+
+ORDERS_PER_PAGE = 500  # Alpaca's maximum
 
 
 class AlpacaBroker:
@@ -62,3 +81,30 @@ class AlpacaBroker:
 
     def cancel_all(self) -> None:
         self._client.cancel_orders()
+
+    def order_history(self, after: datetime) -> list[OrderRecord]:
+        """Every order submitted after `after`, oldest first, paging through Alpaca's 500 limit."""
+        from alpaca.common.enums import Sort
+        from alpaca.trading.enums import QueryOrderStatus
+        from alpaca.trading.requests import GetOrdersRequest
+
+        records: dict[str, OrderRecord] = {}
+        while True:
+            page = self._client.get_orders(GetOrdersRequest(
+                status=QueryOrderStatus.ALL, after=after, direction=Sort.ASC, limit=ORDERS_PER_PAGE,
+            ))
+            for o in page:
+                records[str(o.id)] = OrderRecord(
+                    id=str(o.id),
+                    symbol=o.symbol,
+                    side=o.side.value,
+                    quantity=float(o.qty),
+                    filled_quantity=float(o.filled_qty or 0),
+                    fill_price=float(o.filled_avg_price) if o.filled_avg_price else None,
+                    status=o.status.value,
+                    submitted_at=o.submitted_at.isoformat(),
+                    filled_at=o.filled_at.isoformat() if o.filled_at else None,
+                )
+            if len(page) < ORDERS_PER_PAGE:
+                return list(records.values())
+            after = page[-1].submitted_at

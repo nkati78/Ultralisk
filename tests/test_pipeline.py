@@ -43,13 +43,13 @@ def test_candidates_are_spx_or_ndx_members_only() -> None:
     assert len(state.universe) == len(set(state.universe))
 
 
-def test_price_history_does_not_change_with_as_of() -> None:
+def test_prices_do_not_change_with_as_of() -> None:
     provider = DummyDataProvider()
     later = date(2025, 7, 1)
     days_after = len(provider.trading_days(date(2025, 6, 5), later))
 
-    short = provider.price_history("SEC0001", DAY, 90)
-    longer = provider.price_history("SEC0001", later, 90 + days_after)
+    short = provider.prices(["SEC0001"], DAY, 90)["SEC0001"]
+    longer = provider.prices(["SEC0001"], later, 90 + days_after)["SEC0001"]
 
     assert longer[:90] == short
 
@@ -62,7 +62,7 @@ def test_intraday_bars_end_at_the_daily_close() -> None:
     assert len(bars) == BARS_PER_DAY
     assert bars[0].timestamp == datetime(2025, 6, 4, 9, 35)
     assert bars[-1].timestamp == datetime(2025, 6, 4, 16, 0)
-    assert bars[-1].price == pytest.approx(provider.price_history("SEC0001", DAY, 1)[-1])
+    assert bars[-1].price == pytest.approx(provider.prices(["SEC0001"], DAY, 1)["SEC0001"][-1])
 
 
 # --- orchestrator ---
@@ -91,7 +91,7 @@ def test_premarket_uses_only_closes_before_the_trading_day() -> None:
 
     state = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
 
-    yesterday_close = provider.price_history("SEC0001", date(2025, 6, 3), 1)[-1]
+    yesterday_close = provider.prices(["SEC0001"], date(2025, 6, 3), 1)["SEC0001"][-1]
     assert state.prices["SEC0001"][-1] == yesterday_close
     assert "SEC0007" not in state.combined_signal  # delisted
 
@@ -115,7 +115,7 @@ def test_costs_are_half_the_recent_spread_known_before_the_open() -> None:
 
     state = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
 
-    spreads = provider.spread_history("SEC0001", date(2025, 6, 3), 20)
+    spreads = provider.spreads(["SEC0001"], date(2025, 6, 3), 20)["SEC0001"]
     assert state.cost_bps["SEC0001"] == pytest.approx(sum(spreads) / len(spreads) / 2)
     assert state.cost_bps.keys() == state.combined_signal.keys()
 

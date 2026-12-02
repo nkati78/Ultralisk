@@ -52,15 +52,37 @@ result.daily           # one record per trading day
 Data comes from `DummyDataProvider`: deterministic synthetic daily closes and intraday bars on
 weekdays, standing in for real vendors and a real-time feed.
 
+## Alpaca (live data and broker)
+
+Alpaca is the broker and live data source; paper trading by default.
+
+```
+export ALPACA_API_KEY=...       # from your Alpaca paper account
+export ALPACA_SECRET_KEY=...
+# export ALPACA_PAPER_TRADE=false   # only to trade real money
+```
+
+```python
+from ultralisk.data.alpaca import AlpacaDataProvider
+from ultralisk.execution.alpaca import AlpacaBroker
+
+provider = AlpacaDataProvider.from_env()   # calendar, daily bars, sampled spreads, IEX live prices
+broker = AlpacaBroker.from_env()           # account, positions, market orders (never short)
+```
+
+Index members come from the SPY and QQQ holdings files, saved daily under `var/` with the sampled
+spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-only toolsets).
+
 ## Layout
 
 ```
 src/ultralisk/
   pipeline/    Orchestrator, pre-market state, strategy rules, intraday session, portfolio
   backtest/    Backtest runner (plus legacy simulated broker)
-  data/        Data providers (dummy) and the legacy event-engine feed
+  data/        Data provider protocol, dummy and Alpaca providers, ETF holdings, local store
+               (plus the legacy event-engine feed)
   core/        Event types (used by the intraday session) and the legacy event engine
-  execution/   Live broker/exchange adapter interface (legacy)
+  execution/   Alpaca broker adapter (plus the legacy broker interface)
 ```
 
 ## Development

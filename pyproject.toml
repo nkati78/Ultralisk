@@ -10,7 +10,8 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+alpaca = ["alpaca-py>=0.45", "openpyxl>=3.1", "tzdata"]
+dev = ["pytest>=8", "alpaca-py>=0.45", "openpyxl>=3.1", "tzdata"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

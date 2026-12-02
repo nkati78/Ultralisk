@@ -1,13 +1,13 @@
 # Ultralisk
 
-Quant trading system for cross-sectional factor strategies, trading intraday on live prices. Python 3.11+, no runtime dependencies yet.
+Quant trading system for cross-sectional factor strategies, trading intraday on live prices. Python 3.11+. Core has no runtime dependencies; the Alpaca integration needs the `alpaca` extra.
 
 Vision, target architecture, engineering standards, and research discipline: @docs/VISION.md
 
 ## Commands
 
 ```
-pip install -e ".[dev]"   # install with dev deps
+pip install -e ".[dev]"   # install with dev deps (includes the Alpaca SDK)
 pytest                    # run tests (testpaths = tests/)
 ```
 
@@ -28,6 +28,16 @@ pytest                    # run tests (testpaths = tests/)
 - `backtest/runner.py` — `run_backtest(provider, start, end, ...)`: per trading day, pre-market run → exit holdings that left the universe at last close → feed 5-minute bars to an `IntradaySession`. Returns daily records + summary (Sharpe, vol, drawdown, turnover).
 - `data/dummy.py` — `DummyDataProvider`: deterministic, point-in-time synthetic data. Trading days = weekdays; daily closes; 5-minute bars (09:35–16:00) pinned to each day's close. Point-in-time SPX/NDX index membership (`index_constituents`). Includes a delisted and a late-listed security, a name removed from SPX, NDX-only names, a name in neither index, plus one security failing each screen (ETF, sub-$5, illiquid, small cap, wide spread) and ordinary stocks. Stand-in for real vendors and a real-time feed.
 
+### Data and broker integrations
+
+- `data/base.py` — `DataProvider` / `BacktestDataProvider` Protocols the pipeline and backtest depend on. History methods are batched (`prices`, `volumes`, `spreads` take lists of ids) because real APIs are rate-limited. `security_type`/`shares_outstanding` may return None, which skips that screen.
+- `data/alpaca.py` — `AlpacaDataProvider`: Alpaca calendar (holidays), adjusted daily SIP bars, spreads sampled from SIP quotes at 13 times/day and cached per day, live IEX prices (`latest_prices`). Free Basic data plan. Security ids = Alpaca symbols.
+- `data/holdings.py` — index membership from SPY (S&P 500) and QQQ (Nasdaq-100) holdings files; QQQ ADRs excluded. Snapshotted daily, so point-in-time only from the first saved day.
+- `data/store.py` — `LocalStore`: JSON per (kind, date) under `var/` (gitignored; `ULTRALISK_DATA_DIR` overrides) for data we can't re-download: holdings snapshots, sampled spreads.
+- `execution/alpaca.py` — `AlpacaBroker`: account, positions, day market orders (fractional ok), cancel all. Refuses sells beyond the holding (a margin account would otherwise go short).
+- Credentials: `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`, `ALPACA_PAPER_TRADE` (default true) — same names as Alpaca's MCP server. Never commit keys.
+- `.mcp.json` — Alpaca MCP server for Claude: paper only, toolsets `account,assets,stock-data,news` (no `trading`, so it can't place orders). Trading decisions stay in tested code.
+
 ### Legacy event engine (unused by the pipeline)
 
 `core/engine.py` (`MarketEvent -> SignalEvent -> OrderEvent -> FillEvent`), `data/feed.py`, `backtest/broker.py`, `execution/broker.py`. Its per-security, fixed-quantity orders don't fit weight-based portfolio trading. `core/events.py` types are reused by the intraday session.
@@ -42,10 +52,12 @@ pytest                    # run tests (testpaths = tests/)
 
 ## Known gaps
 
-- Data is dummy and in-memory (no real vendors, lakes, or real-time feed adapter). Calendar has no holidays.
+- No live trading loop yet: `AlpacaDataProvider` and `AlpacaBroker` exist but nothing runs `IntradaySession` against them. `IntradaySession` still fills its own simulated orders.
+- Backtests run on dummy data only (weekdays, no holidays). Real-data backtests need a vendor with historical index membership; holdings snapshots only start when first saved.
+- Live: market-cap and security-type screens are skipped (no Alpaca data); live prices are IEX-only.
 - Risk model is per-security volatility only (no covariance).
 - Sized for a ~$10k retail margin account (`run_backtest` defaults: $10k, half-spread costs; `cost_bps=` sets a flat override, 0 for gross). Long-only, no leverage: `target_weights` maximizes alpha·w − λ·variance·w² − cost·|Δw| per name (alpha = IC × vol × score), at most 10 names, 15% cap, ≤97% invested (3% cash buffer); trades under $100 skipped. Short sales are rejected by `Portfolio.trade`.
-- Candidates are SPX ∪ NDX members (`CANDIDATE_INDEXES`); production needs a vendor with point-in-time index membership. Screens (common stock, ≥60 days history, price ≥ $5, 20-day ADV ≥ $50M, 20-day avg quoted spread ≤ 5 bps, market cap ≥ $1B) are hard-coded constants in `strategy.py`. Shares outstanding is constant per security in the dummy.
+- Candidates are SPX ∪ NDX members (`CANDIDATE_INDEXES`); live membership comes from ETF holdings. Screens (common stock, ≥60 days history, price ≥ $5, 20-day ADV ≥ $50M, 20-day avg quoted spread ≤ 5 bps, market cap ≥ $1B) are hard-coded constants in `strategy.py`. Shares outstanding is constant per security in the dummy.
 - Optimizer uses diagonal risk only, and IC = 0.05, horizon = 5 days, λ = 2 are assumptions, not estimated. Costs are half-spread only: no commissions, regulatory fees, impact, taxes, or wash-sale tracking. Turnover is ~34%/day at 5 bps.
 - Fills are at the next bar's price with no slippage or market impact. Cost per trade = half the 20-day average quoted spread (`cost_model` stage), not the live spread at fill time.
 - Pre-market stages run sequentially (no parallel branches).

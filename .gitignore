@@ -9,3 +9,6 @@ venv/
 dist/
 build/
 .env
+
+# Locally collected data (holdings snapshots, sampled spreads)
+var/

@@ -7,7 +7,7 @@ and by the intraday session on closes plus the live price.
 import math
 from statistics import mean, stdev
 
-from ultralisk.data.dummy import DummyDataProvider
+from ultralisk.data.base import DataProvider
 from ultralisk.pipeline.orchestrator import Orchestrator, Stage
 from ultralisk.pipeline.state import PipelineState
 
@@ -42,14 +42,19 @@ def half_spread_bps(spreads_bps: list[float]) -> float:
 
 
 def screen_failure(
-    security_type: str,
+    security_type: str | None,
     closes: list[float],
     volumes: list[float],
     spreads_bps: list[float],
-    shares_outstanding: float,
+    shares_outstanding: float | None,
 ) -> str | None:
-    """The first screen a security fails, or None if it passes them all."""
-    if security_type not in ALLOWED_SECURITY_TYPES:
+    """The first screen a security fails, or None if it passes them all.
+
+    A security type or share count of None means the data source doesn't provide it, and that
+    screen is skipped (e.g. index members from ETF holdings, which are all large common stocks).
+    Missing spread data fails the spread screen, since costs can't be estimated without it.
+    """
+    if security_type is not None and security_type not in ALLOWED_SECURITY_TYPES:
         return "security_type"
     if len(closes) < LOOKBACK_DAYS:
         return "history"
@@ -57,9 +62,9 @@ def screen_failure(
         return "price"
     if mean(c * v for c, v in zip(closes[-ADV_DAYS:], volumes[-ADV_DAYS:])) < MIN_ADV_USD:
         return "liquidity"
-    if mean(spreads_bps[-ADV_DAYS:]) > MAX_SPREAD_BPS:
+    if not spreads_bps or mean(spreads_bps[-ADV_DAYS:]) > MAX_SPREAD_BPS:
         return "spread"
-    if closes[-1] * shares_outstanding < MIN_MARKET_CAP:
+    if shares_outstanding is not None and closes[-1] * shares_outstanding < MIN_MARKET_CAP:
         return "market_cap"
     return None
 
@@ -166,7 +171,7 @@ def trades_to_make(
     return trades
 
 
-def build_premarket_pipeline(provider: DummyDataProvider) -> Orchestrator:
+def build_premarket_pipeline(provider: DataProvider) -> Orchestrator:
     def universe(state: PipelineState) -> None:
         members = (t for index in CANDIDATE_INDEXES for t in provider.index_constituents(index, state.as_of))
         state.universe = list(dict.fromkeys(members))  # union, without duplicates, in order
@@ -176,18 +181,10 @@ def build_premarket_pipeline(provider: DummyDataProvider) -> Orchestrator:
 
     def market_data(state: PipelineState) -> None:
         last_close = provider.previous_trading_day(state.as_of)
-        state.prices = {
-            sid: provider.price_history(sid, last_close, LOOKBACK_DAYS)
-            for sid in state.security_ids.values()
-        }
-        state.volumes = {
-            sid: provider.volume_history(sid, last_close, LOOKBACK_DAYS)
-            for sid in state.security_ids.values()
-        }
-        state.spreads = {
-            sid: provider.spread_history(sid, last_close, LOOKBACK_DAYS)
-            for sid in state.security_ids.values()
-        }
+        sids = list(state.security_ids.values())
+        state.prices = provider.prices(sids, last_close, LOOKBACK_DAYS)
+        state.volumes = provider.volumes(sids, last_close, LOOKBACK_DAYS)
+        state.spreads = provider.spreads(sids, last_close, ADV_DAYS)
 
     def screen(state: PipelineState) -> None:
         last_close = provider.previous_trading_day(state.as_of)

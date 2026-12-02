@@ -102,23 +102,26 @@ class DummyDataProvider:
         by_ticker = {s.ticker: s.security_id for s in self._securities}
         return {t: by_ticker[t] for t in tickers}
 
-    def price_history(self, security_id: str, as_of: date, lookback: int) -> list[float]:
-        """Daily closes on trading days up to and including `as_of`."""
-        dates, prices = self._path(security_id)
-        end = bisect_right(dates, as_of)
-        return prices[max(0, end - lookback):end]
+    def prices(self, security_ids: list[str], as_of: date, lookback: int) -> dict[str, list[float]]:
+        return {sid: self._window(sid, self._path(sid)[1], as_of, lookback) for sid in security_ids}
 
-    def volume_history(self, security_id: str, as_of: date, lookback: int) -> list[float]:
-        """Daily share volumes, aligned with `price_history` for the same arguments."""
+    def volumes(self, security_ids: list[str], as_of: date, lookback: int) -> dict[str, list[float]]:
+        return {
+            sid: self._window(sid, self._noisy_series(sid, "volume", self._by_id[sid].avg_volume), as_of, lookback)
+            for sid in security_ids
+        }
+
+    def spreads(self, security_ids: list[str], as_of: date, lookback: int) -> dict[str, list[float]]:
+        return {
+            sid: self._window(sid, self._noisy_series(sid, "spread", self._by_id[sid].avg_spread_bps), as_of, lookback)
+            for sid in security_ids
+        }
+
+    def _window(self, security_id: str, series: list[float], as_of: date, lookback: int) -> list[float]:
+        """The last `lookback` values of a per-trading-day series, up to and including `as_of`."""
         dates, _ = self._path(security_id)
         end = bisect_right(dates, as_of)
-        return self._noisy_series(security_id, "volume", self._by_id[security_id].avg_volume)[max(0, end - lookback):end]
-
-    def spread_history(self, security_id: str, as_of: date, lookback: int) -> list[float]:
-        """Daily average quoted bid-ask spread in bps, aligned with `price_history`."""
-        dates, _ = self._path(security_id)
-        end = bisect_right(dates, as_of)
-        return self._noisy_series(security_id, "spread", self._by_id[security_id].avg_spread_bps)[max(0, end - lookback):end]
+        return series[max(0, end - lookback):end]
 
     def security_type(self, security_id: str) -> str:
         return self._by_id[security_id].security_type

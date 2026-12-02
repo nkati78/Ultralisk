@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import date
 from statistics import mean, stdev
 
-from ultralisk.data.dummy import DummyDataProvider
+from ultralisk.data.base import BacktestDataProvider
 from ultralisk.pipeline.intraday import IntradaySession
 from ultralisk.pipeline.portfolio import Portfolio
 from ultralisk.pipeline.state import PipelineState
@@ -30,7 +30,7 @@ class BacktestResult:
 
 
 def run_backtest(
-    provider: DummyDataProvider,
+    provider: BacktestDataProvider,
     start: date,
     end: date,
     min_trade_usd: float = MIN_TRADE_USD,
@@ -49,8 +49,8 @@ def run_backtest(
         universe = list(premarket.combined_signal)
 
         for sid in [s for s in portfolio.shares if s not in universe]:
-            exit_cost = half_spread_bps(provider.spread_history(sid, day, ADV_DAYS)) if cost_bps is None else cost_bps
-            portfolio.trade(sid, -portfolio.shares[sid], provider.price_history(sid, day, 1)[-1], exit_cost)
+            exit_cost = half_spread_bps(provider.spreads([sid], day, ADV_DAYS)[sid]) if cost_bps is None else cost_bps
+            portfolio.trade(sid, -portfolio.shares[sid], provider.prices([sid], day, 1)[sid][-1], exit_cost)
 
         session = IntradaySession(premarket, portfolio, min_trade_usd, cost_bps)
         bars_by_id = {sid: provider.intraday_bars(sid, day) for sid in universe}

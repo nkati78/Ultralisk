@@ -13,6 +13,7 @@ dividend-adjusted as of the download, so re-download everything when extending t
 
 import gzip
 import json
+import time as time_module
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -32,6 +33,8 @@ SPREAD_TIMES = (time(9, 45), time(12, 45), time(15, 45))
 SPREAD_KIND = "spreads_history"
 CALENDAR_START = date(2015, 1, 1)
 SYMBOLS_PER_REQUEST = 200
+RATE_LIMIT_RETRIES = 10
+RATE_LIMIT_WAIT_SECONDS = 60  # Alpaca's limit is per minute
 
 
 class AlpacaHistoryProvider:
@@ -252,8 +255,20 @@ class AlpacaHistoryProvider:
 
     def _parallel(self, days: list[date], work: Callable[[date], Any], label: str, workers: int) -> None:
         self._calendar()
+
+        def patient(day: date) -> Any:
+            """Alpaca's client retries a rate limit only briefly; wait longer before giving up."""
+            for attempt in range(RATE_LIMIT_RETRIES):
+                try:
+                    return work(day)
+                except Exception as e:
+                    if "too many requests" not in str(e).lower() or attempt == RATE_LIMIT_RETRIES - 1:
+                        raise
+                    self._log(f"{label}: rate limited on {day}, waiting {RATE_LIMIT_WAIT_SECONDS}s")
+                    time_module.sleep(RATE_LIMIT_WAIT_SECONDS)
+
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            for i, _ in enumerate(pool.map(work, days), 1):
+            for i, _ in enumerate(pool.map(patient, days), 1):
                 if i % 20 == 0 or i == len(days):
                     self._log(f"{label}: {i}/{len(days)} days")
 

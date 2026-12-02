@@ -38,6 +38,13 @@ pytest                    # run tests (testpaths = tests/)
 - Credentials: `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`, `ALPACA_PAPER_TRADE` (default true) — same names as Alpaca's MCP server. Never commit keys.
 - `.mcp.json` — Alpaca MCP server for Claude: paper only, toolsets `account,assets,stock-data,news` (no `trading`, so it can't place orders). Trading decisions stay in tested code.
 
+### Production runtime (target; live loop not built yet)
+
+- Ultralisk runs as a Python process (local machine for paper; a small cloud server for real money) and calls Alpaca's REST APIs directly via `alpaca-py`. Alpaca holds the account and executes orders. **MCP is not in the trading path** — it only lets Claude read the account in chat. No LLM makes trading decisions.
+- Day: a scheduled task starts the process before ~09:00 ET → pre-market pipeline → every 5 minutes 09:35–16:00: poll IEX prices for all candidates (batched snapshot calls, not streaming) → read positions/cash back from Alpaca (the broker is the source of truth, not the internal `Portfolio`) → decide → submit day market orders → at 16:00 cancel open orders and log.
+- Why 5-minute polling: slow signals (20d/5d, 5-day horizon) gain little from faster reaction but pay turnover; the free data plan streams only 30 symbols, while batched polling of ~500 fits 200 calls/min; it matches the 5-minute backtest bars. The interval is an untested default, to be compared (1/5/15/30 min) in backtests.
+- Failures: crash → positions stay at Alpaca, restart reads them back; network loss → no new orders, open day orders expire at close; emergency stop → kill the process, cancel/close from Alpaca's dashboard.
+
 ### Legacy event engine (unused by the pipeline)
 
 `core/engine.py` (`MarketEvent -> SignalEvent -> OrderEvent -> FillEvent`), `data/feed.py`, `backtest/broker.py`, `execution/broker.py`. Its per-security, fixed-quantity orders don't fit weight-based portfolio trading. `core/events.py` types are reused by the intraday session.

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 from ultralisk.core.events import MarketEvent
+from ultralisk.data.base import DecisionPrices
 
 HISTORY_END = date(2030, 12, 31)
 MARKET_OPEN = time(9, 30)
@@ -128,6 +129,24 @@ class DummyDataProvider:
 
     def shares_outstanding(self, security_id: str, as_of: date) -> float:
         return self._by_id[security_id].shares_outstanding
+
+    def decision_prices(self, security_ids: list[str], day: date, interval_minutes: int) -> list[DecisionPrices]:
+        """Decide on the bar at each decision time, fill at the next bar (5 minutes later)."""
+        bars = {}
+        for sid in security_ids:
+            try:
+                bars[sid] = self.intraday_bars(sid, day)
+            except ValueError:
+                continue  # not trading that day
+        out: list[DecisionPrices] = []
+        for minute in range(interval_minutes, BAR_MINUTES * (BARS_PER_DAY - 1) + 1, interval_minutes):
+            k = minute // BAR_MINUTES - 1  # the bar ending at the decision time
+            out.append(DecisionPrices(
+                at=datetime.combine(day, MARKET_OPEN) + timedelta(minutes=minute),
+                decide={sid: b[k].price for sid, b in bars.items()},
+                fill={sid: b[k + 1].price for sid, b in bars.items()},
+            ))
+        return out
 
     def intraday_bars(self, security_id: str, day: date) -> list[MarketEvent]:
         dates, prices = self._path(security_id)

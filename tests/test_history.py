@@ -1,0 +1,157 @@
+"""Real-data backtest inputs: rebuilt index membership and the Alpaca history cache (fake clients)."""
+
+import math
+import random
+from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from ultralisk.backtest.runner import run_backtest
+from ultralisk.data.alpaca import EASTERN
+from ultralisk.data.alpaca_history import AlpacaHistoryProvider
+from ultralisk.data.membership import IndexChange, IndexHistory, parse_changes_wikitext
+
+WIKITEXT = """
+{| class="wikitable sortable" id="changes"
+! Date !! Added !! !! Removed !! !! Reason
+|-
+|October 30, 2026
+|OKTA
+|[[Okta, Inc.]]
+|KVUE
+|[[Kenvue]]
+|Kimberly-Clark acquired Kenvue.
+|-
+|| October 1, 2026
+|| VYLR
+|| [[Vylor]]
+||
+||
+|| Spin-off<ref name=x/>
+|-
+|October 6, 2026
+|
+|
+|{{NYSE|CTVA}}
+|[[Corteva]]
+|Market capitalization changes.
+|}
+"""
+
+
+def test_change_table_rows_are_parsed_including_one_sided_changes() -> None:
+    assert parse_changes_wikitext(WIKITEXT, "SPX") == [
+        IndexChange(date(2026, 10, 30), "SPX", "OKTA", "KVUE"),
+        IndexChange(date(2026, 10, 1), "SPX", "VYLR", None),
+        IndexChange(date(2026, 10, 6), "SPX", None, "CTVA"),
+    ]
+
+
+def test_membership_is_rolled_back_from_the_snapshot_and_drops_adrs() -> None:
+    history = IndexHistory(
+        {"SPX": ["AAA", "NEW"], "NDX": ["AAA", "ARM"]},
+        date(2026, 12, 1),
+        [
+            IndexChange(date(2026, 6, 1), "SPX", "NEW", "OLD"),  # NEW replaced OLD
+            IndexChange(date(2024, 6, 24), "NDX", "ARM", "SIRI"),
+            IndexChange(date(2026, 12, 15), "SPX", "LATER", "AAA"),  # after the snapshot: ignored
+        ],
+    )
+
+    assert history.members("SPX", date(2026, 6, 1)) == ["AAA", "NEW"]  # effective on its date
+    assert history.members("SPX", date(2026, 5, 29)) == ["AAA", "OLD"]
+    assert history.members("NDX", date(2026, 1, 1)) == ["AAA"]  # ADR dropped
+    assert history.members("NDX", date(2024, 1, 1)) == ["AAA", "SIRI"]
+    with pytest.raises(ValueError):
+        history.members("SPX", date(2026, 12, 2))
+
+
+# --- Alpaca history provider ---
+
+DAYS = [date(2025, 6, 2) + timedelta(days=i) for i in range(130) if (date(2025, 6, 2) + timedelta(days=i)).weekday() < 5]
+
+
+class FakeTrading:
+    def get_calendar(self, request: Any) -> list[SimpleNamespace]:
+        return [
+            SimpleNamespace(date=d, open=datetime.combine(d, time(9, 30)), close=datetime.combine(d, time(16, 0)))
+            for d in DAYS if request.start <= d <= request.end
+        ]
+
+
+def _close(sym: str, i: int) -> float:
+    if sym == "AAA":
+        return 100.0 + i
+    rng = random.Random(sym)
+    return 100.0 * math.prod(1 + rng.gauss(0, 0.02) for _ in range(i + 1))
+
+
+class FakeData:
+    """Daily bars: AAA at 100 + day number, others a random walk. 5-minute bars: open = close - 0.01 = 100 + bar number.
+    Quotes: 2 bps wide."""
+
+    def __init__(self) -> None:
+        self.quote_requests = 0
+
+    def get_stock_bars(self, request: Any) -> SimpleNamespace:
+        data = {}
+        for sym in request.symbol_or_symbols:
+            if request.timeframe.amount == 1:  # daily
+                data[sym] = [
+                    SimpleNamespace(timestamp=datetime.combine(d, time(4), UTC), close=_close(sym, i), volume=1e6)
+                    for i, d in enumerate(DAYS) if request.start.date() <= d <= request.end.date()
+                ]
+            else:
+                start = request.start if request.start.tzinfo else request.start.replace(tzinfo=UTC)  # the SDK sends UTC
+                data[sym] = [
+                    SimpleNamespace(timestamp=start + timedelta(minutes=5 * k), open=100.0 + k - 0.01, close=100.0 + k)
+                    for k in range(78) if not (sym == "BBB" and k < 12)  # BBB doesn't trade until 10:30
+                ]
+        return SimpleNamespace(data=data)
+
+    def get_stock_quotes(self, request: Any) -> SimpleNamespace:
+        self.quote_requests += 1
+        return SimpleNamespace(data={s: [SimpleNamespace(bid_price=99.99, ask_price=100.01)] for s in request.symbol_or_symbols})
+
+
+def _provider(tmp_path: Path, data: FakeData) -> AlpacaHistoryProvider:
+    history = IndexHistory({"SPX": ["AAA", "BBB", "CCC"], "NDX": []}, DAYS[-1], [])
+    return AlpacaHistoryProvider(FakeTrading(), data, history, tmp_path, log=lambda _: None)
+
+
+def test_download_fills_the_cache_and_a_second_run_downloads_nothing(tmp_path: Path) -> None:
+    data = FakeData()
+    _provider(tmp_path, data).download(DAYS[30], DAYS[-1], workers=2)
+    requests = data.quote_requests
+
+    provider = _provider(tmp_path, data)
+    provider.download(DAYS[30], DAYS[-1], workers=2)
+
+    assert data.quote_requests == requests
+    assert provider.prices(["AAA"], DAYS[35], 5)["AAA"] == [131.0, 132.0, 133.0, 134.0, 135.0]
+    assert provider.spreads(["AAA"], DAYS[35], 20)["AAA"] == pytest.approx([2.0] * 20)
+
+
+def test_decisions_use_the_last_trade_before_and_fill_at_the_first_trade_after(tmp_path: Path) -> None:
+    provider = _provider(tmp_path, FakeData())
+    provider.download(DAYS[30], DAYS[-1], workers=1)
+
+    points = provider.decision_prices(["AAA", "BBB"], DAYS[40], 60)
+
+    assert points[0].at == datetime.combine(DAYS[40], time(10, 30), EASTERN)
+    assert points[0].decide == {"AAA": 111.0}  # close of the 10:25 bar; BBB has no trade yet
+    assert points[0].fill == pytest.approx({"AAA": 111.99, "BBB": 111.99})  # open of the 10:30 bar
+    assert points[-1].at == datetime.combine(DAYS[40], time(15, 30), EASTERN)
+
+
+def test_backtest_runs_on_the_history_cache(tmp_path: Path) -> None:
+    provider = _provider(tmp_path, FakeData())
+    provider.download(DAYS[-3], DAYS[-1], workers=1)
+
+    result = run_backtest(provider, DAYS[-3], DAYS[-1], interval_minutes=60)
+
+    assert [d.day for d in result.daily] == DAYS[-3:]
+    assert result.daily[0].fills > 0

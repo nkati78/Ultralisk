@@ -28,29 +28,31 @@ universe -> symbology -> market_data -> screen -> ┬ cost_model
 | `combined_signal` | Averages signal z-scores into one forecast per security |
 | `audit` | Stops the day if any data is missing or invalid |
 
-**Intraday**, on every price update (live ticks, or 5-minute bars in a backtest):
+**Intraday**, at each decision time (every 5 minutes live; any multiple of 5 in a backtest):
 
-1. Fill the orders decided on the previous update, at the new prices.
-2. Recompute signals with the live price as today's provisional close.
-3. Target weights (long-only): convert scores to expected returns (IC × volatility × score), then per security maximize expected return − λ·risk − trading cost, with at most 10 names, 15% per name, and 97% invested (3% cash buffer). Costs make holdings sticky: positions only move when the expected gain beats the cost.
-4. Compare against current weights (shares × live price), and queue orders for trades of at least $100.
+1. Recompute signals with the live price as today's provisional close.
+2. Target weights (long-only): convert scores to expected returns (IC × volatility × score), then per security maximize expected return − λ·risk − trading cost, with at most 10 names, 15% per name, and 97% invested (3% cash buffer). Costs make holdings sticky: positions only move when the expected gain beats the cost.
+3. Compare against current weights (shares × live price), and send orders for trades of at least $100.
 
-Orders still pending at the close are cancelled. Sizing assumes a ~$10k margin account: no leverage, sale proceeds reusable immediately, no new orders below the $2,000 margin minimum.
+Sizing assumes a ~$10k margin account: no leverage, sale proceeds reusable immediately, no new orders below the $2,000 margin minimum.
 
 ## Running a backtest
 
-```python
-from datetime import date
-from ultralisk.backtest.runner import run_backtest
-from ultralisk.data.dummy import DummyDataProvider
+Backtests run on real historical data only: Alpaca prices and quotes (free plan), with S&P 500 /
+Nasdaq-100 membership rebuilt for each past date from the dated index changes in
+`src/ultralisk/data/index_changes.csv` (regenerate with `python scripts/fetch_index_changes.py`).
+Download once into a local cache (about 250 KB and 19 seconds per trading day at 4 workers;
+resumable), then run as often as you like:
 
-result = run_backtest(DummyDataProvider(), start=date(2024, 1, 1), end=date(2024, 12, 31))  # $10k, half-spread costs
-print(result.summary)  # total/annual return, vol, Sharpe, max drawdown, turnover
-result.daily           # one record per trading day
+```
+python -m ultralisk.backtest download --start 2021-12-01 --end 2026-12-01 --workers 8
+python -m ultralisk.backtest run --start 2021-12-01 --end 2026-12-01 --interval 60 --cash 10000
+python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
 ```
 
-Data comes from `DummyDataProvider`: deterministic synthetic daily closes and intraday bars on
-weekdays, standing in for real vendors and a real-time feed.
+Each decision uses the last trade before its time and fills at the first trade after it, paying
+half the stock's average quoted spread. `DummyDataProvider` (synthetic data) is only a fixture
+for the unit tests.
 
 ## Alpaca (live data and broker)
 
@@ -103,7 +105,7 @@ spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-on
 src/ultralisk/
   pipeline/    Orchestrator, pre-market state, strategy rules, intraday session, portfolio
   backtest/    Backtest runner (plus legacy simulated broker)
-  data/        Data provider protocol, dummy and Alpaca providers, ETF holdings, local store
+  data/        Data provider protocols, Alpaca live and history providers, index membership, ETF holdings, local store, test dummy
                (plus the legacy event-engine feed)
   core/        Event types (used by the intraday session) and the legacy event engine
   execution/   Alpaca broker adapter (plus the legacy broker interface)

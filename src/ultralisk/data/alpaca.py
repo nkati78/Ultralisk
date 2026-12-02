@@ -1,4 +1,4 @@
-"""Alpaca as the data source: trading calendar, daily bars, sampled quote spreads, live prices.
+﻿"""Alpaca as the data source: trading calendar, daily bars, sampled quote spreads, live prices.
 
 Index membership comes from ETF holdings (see `holdings.py`), snapshotted daily to a local store.
 Alpaca has no security type or shares outstanding, so those screens are skipped.
@@ -58,12 +58,16 @@ class AlpacaDataProvider:
         store: LocalStore | None = None,
         fetch_members: Callable[[], dict[str, list[str]]] = fetch_index_members,
         today: Callable[[], date] = lambda: datetime.now(EASTERN).date(),
+        spread_times: tuple[time, ...] = SPREAD_SAMPLE_TIMES,
+        spread_kind: str = "spreads",  # store kind; a different set of sample times needs its own
     ) -> None:
         self._trading = trading_client
         self._data = data_client
         self._store = store or LocalStore()
         self._fetch_members = fetch_members
         self._today = today
+        self._spread_times = spread_times
+        self._spread_kind = spread_kind
         self._bars: dict[tuple[date, int], dict[str, tuple[list[float], list[float]]]] = {}
 
     @classmethod
@@ -135,12 +139,12 @@ class AlpacaDataProvider:
         days = self.trading_days(as_of - timedelta(days=lookback * 2 + 14), as_of)[-lookback:]
         daily: list[dict[str, float]] = []
         for day in days:
-            sampled: dict[str, float | None] = self._store.load("spreads", day) or {}
+            sampled: dict[str, float | None] = self._store.load(self._spread_kind, day) or {}
             missing = [sid for sid in security_ids if sid not in sampled]
             if missing:
                 measured = self._sample_spreads(missing, day)
                 sampled.update({sid: measured.get(sid) for sid in missing})  # None = no valid quote that day
-                self._store.save("spreads", day, sampled)
+                self._store.save(self._spread_kind, day, sampled)
             daily.append(sampled)
         return {sid: [v for d in daily if (v := d.get(sid)) is not None] for sid in security_ids}
 
@@ -174,7 +178,7 @@ class AlpacaDataProvider:
         from alpaca.data.requests import StockQuotesRequest
 
         samples: dict[str, list[float]] = {}
-        for at in SPREAD_SAMPLE_TIMES:
+        for at in self._spread_times:
             start = datetime.combine(day, at, EASTERN)
             for chunk in _chunks(security_ids, SYMBOLS_PER_REQUEST):
                 response = self._data.get_stock_quotes(StockQuotesRequest(

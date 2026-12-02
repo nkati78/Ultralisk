@@ -1,7 +1,6 @@
-from datetime import date
+﻿from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Protocol
-
-from ultralisk.core.events import MarketEvent
 
 
 class DataProvider(Protocol):
@@ -44,7 +43,21 @@ class DataProvider(Protocol):
         ...
 
 
-class BacktestDataProvider(DataProvider, Protocol):
-    """A provider that can also replay a day's intraday bars."""
+@dataclass(frozen=True)
+class DecisionPrices:
+    """Prices around one decision time: decide on the last trade before `at`, fill an order sent
+    at `at` at the first trade after it (live orders fill within seconds)."""
 
-    def intraday_bars(self, security_id: str, day: date) -> list[MarketEvent]: ...
+    at: datetime
+    decide: dict[str, float]
+    fill: dict[str, float]
+
+
+class BacktestDataProvider(DataProvider, Protocol):
+    """A provider that can also replay a past day's intraday prices."""
+
+    def decision_prices(self, security_ids: list[str], day: date, interval_minutes: int) -> list[DecisionPrices]:
+        """One entry per decision time, every `interval_minutes` from the open plus the interval to
+        5 minutes before the close (the live schedule). Securities with no trade yet that day are
+        left out."""
+        ...

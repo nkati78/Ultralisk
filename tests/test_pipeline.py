@@ -4,9 +4,8 @@ from graphlib import CycleError
 import pytest
 
 from ultralisk.backtest.runner import run_backtest
-from ultralisk.core.events import MarketEvent
 from ultralisk.data.dummy import BARS_PER_DAY, DummyDataProvider
-from ultralisk.pipeline.intraday import IntradaySession
+from ultralisk.pipeline.intraday import decide_orders
 from ultralisk.pipeline.orchestrator import Orchestrator, Stage
 from ultralisk.pipeline.portfolio import Portfolio
 from ultralisk.pipeline.state import PipelineState
@@ -215,47 +214,27 @@ def test_portfolio_rejects_short_sales() -> None:
         portfolio.trade("A", -3, 100.0)
 
 
-# --- intraday session ---
+# --- intraday decisions ---
 
-def test_orders_fill_at_the_next_price_update_not_the_decision_price() -> None:
+def test_decision_prices_follow_the_live_schedule_and_fill_after_the_decision() -> None:
     provider = DummyDataProvider()
-    premarket = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
-    session = IntradaySession(premarket, Portfolio(cash=1_000_000.0))
-    bars = {sid: provider.intraday_bars(sid, DAY) for sid in premarket.combined_signal}
+    bars = provider.intraday_bars("SEC0001", DAY)
 
-    session.on_market_events([b[0] for b in bars.values()])
-    assert session.fills == []
+    points = provider.decision_prices(["SEC0001", "SEC0007"], DAY, 60)  # SEC0007 was delisted in 2024
 
-    second = {sid: b[1] for sid, b in bars.items()}
-    session.on_market_events(list(second.values()))
-    assert session.fills
-    assert all(f.fill_price == second[f.symbol].price for f in session.fills)
-    assert all(f.timestamp == datetime(2025, 6, 4, 9, 40) for f in session.fills)
-
-
-def test_pending_orders_are_cancelled_at_close() -> None:
-    provider = DummyDataProvider()
-    premarket = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
-    session = IntradaySession(premarket, Portfolio(cash=1_000_000.0))
-
-    session.on_market_events([provider.intraday_bars(sid, DAY)[0] for sid in premarket.combined_signal])
-    session.close()
-    session.on_market_events([
-        MarketEvent(symbol=sid, timestamp=datetime(2025, 6, 4, 16, 5), price=100.0)
-        for sid in premarket.combined_signal
-    ])
-
-    assert session.fills == []
+    assert [p.at for p in points] == [datetime(2025, 6, 4, h, 30) for h in range(10, 16)]
+    assert points[0].decide == {"SEC0001": bars[11].price}  # the bar ending at 10:30
+    assert points[0].fill == {"SEC0001": bars[12].price}  # the next one
+    assert provider.decision_prices(["SEC0001"], DAY, 5)[-1].at == datetime(2025, 6, 4, 15, 55)
 
 
 def test_no_orders_below_margin_minimum_equity() -> None:
     provider = DummyDataProvider()
     premarket = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
-    session = IntradaySession(premarket, Portfolio(cash=1_999.0))
+    prices = provider.decision_prices(list(premarket.combined_signal), DAY, 5)[0].decide
 
-    session.on_market_events([provider.intraday_bars(sid, DAY)[0] for sid in premarket.combined_signal])
-
-    assert session._pending == {}
+    assert decide_orders(premarket, prices, {}, 1_999.0, premarket.cost_bps).orders == {}
+    assert decide_orders(premarket, prices, {}, 2_000.0, premarket.cost_bps).orders
 
 
 # --- backtest ---
@@ -270,3 +249,10 @@ def test_backtest_runs_through_a_delisting() -> None:
     assert set(result.summary) == {
         "total_return", "annual_return", "annual_vol", "sharpe", "max_drawdown", "avg_daily_turnover",
     }
+
+
+def test_longer_intervals_trade_less() -> None:
+    every_5 = run_backtest(DummyDataProvider(), start=date(2024, 6, 17), end=date(2024, 6, 28), interval_minutes=5)
+    hourly = run_backtest(DummyDataProvider(), start=date(2024, 6, 17), end=date(2024, 6, 28), interval_minutes=60)
+
+    assert sum(d.fills for d in hourly.daily) < sum(d.fills for d in every_5.daily)

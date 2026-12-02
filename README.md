@@ -88,8 +88,8 @@ powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  #
 
 The scheduled task starts at 08:45 ET each weekday; Ultralisk exits on holidays and stops at the close
 (including 13:00 early closes). Logs go to `var/logs/<date>.log`. The machine must be on and you must
-be logged on; the process keeps Windows awake while it runs. Reset the Alpaca paper account to about
-$10k so it matches the strategy's sizing.
+be logged on; the process keeps Windows awake while it runs. Paper trading runs on Alpaca's default
+$100k account; position sizes are percentages, so results compare in % terms with a $10k account.
 
 Index members come from the SPY and QQQ holdings files, saved daily under `var/` with the sampled
 spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-only toolsets).

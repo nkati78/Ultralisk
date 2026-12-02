@@ -61,7 +61,7 @@ pytest                    # run tests (testpaths = tests/)
 
 ## Known gaps
 
-- Unattended runs need the machine on and the user logged on. No alerting: failures are only in `var/logs/`. The Alpaca paper account defaults to $100k; reset it to ~$10k to match the sizing.
+- Unattended runs need the machine on and the user logged on. No alerting: failures are only in `var/logs/`. Paper trading deliberately runs on Alpaca's default $100k account (existing paper balances can't be changed). Sizing is in percentages, so only the fixed $100 `MIN_TRADE_USD` behaves differently: ~4× more small orders, turnover ~77% vs ~69%/day on the dummy backtest.
 - Backtests run on dummy data only (weekdays, no holidays). Real-data backtests need a vendor with historical index membership; holdings snapshots only start when first saved.
 - Live: market-cap and security-type screens are skipped (no Alpaca data); live prices are IEX-only.
 - Risk model is per-security volatility only (no covariance).

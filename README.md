@@ -50,6 +50,10 @@ python -m ultralisk.backtest run --start 2021-12-01 --end 2026-12-01 --interval 
 python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
 ```
 
+Research periods are fixed in `src/ultralisk/backtest/periods.py`: tune on in-sample (Dec 2021 –
+2024) only, check on validation (2025), open the holdout (Jan – Sep 2026) once. Measure a signal's
+predictive power with `python scripts/measure_ic.py in_sample`.
+
 Each decision uses the last trade before its time and fills at the first trade after it, paying
 half the stock's average quoted spread. `DummyDataProvider` (synthetic data) is only a fixture
 for the unit tests.

@@ -215,14 +215,12 @@ def main(argv: list[str] | None = None) -> int:
 
     log_dir = DEFAULT_DATA_DIR / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
-        handlers=[
-            logging.FileHandler(log_dir / f"{datetime.now(EASTERN).date().isoformat()}.log", encoding="utf-8"),
-            logging.StreamHandler(),
-        ],
-    )
+    handlers: list[logging.Handler] = [
+        logging.FileHandler(log_dir / f"{datetime.now(EASTERN).date().isoformat()}.log", encoding="utf-8"),
+    ]
+    if sys.stderr is not None:  # None under pythonw.exe (the scheduled task runs without a console)
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
     _keep_awake()
     mode = "paper" if AlpacaCredentials.from_env().paper else "LIVE MONEY"
     log.info("starting: %s account, %s", mode, "dry run" if args.dry_run else "trading")

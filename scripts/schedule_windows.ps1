@@ -1,4 +1,4 @@
-# Registers a Windows scheduled task that runs one Ultralisk trading day every weekday.
+﻿# Registers a Windows scheduled task that runs one Ultralisk trading day every weekday.
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1            # install / update
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove    # uninstall
 # The task starts at 08:45 US Eastern (converted to this machine's time zone). Ultralisk itself
@@ -16,7 +16,8 @@ if ($Remove) {
 }
 
 $repo = Split-Path -Parent $PSScriptRoot
-$python = Join-Path $repo ".venv\Scripts\python.exe"
+# pythonw.exe: no console window, so closing a window can't stop a trading day by accident.
+$python = Join-Path $repo ".venv\Scripts\pythonw.exe"
 if (-not (Test-Path $python)) { throw "Python not found at $python; create the .venv and pip install -e '.[alpaca]' first." }
 
 $eastern = [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time")

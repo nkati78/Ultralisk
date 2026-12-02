@@ -23,7 +23,7 @@ universe -> symbology -> market_data -> screen -> ┬ cost_model
 | `market_data` | Daily close and volume history per security |
 | `screen` | Keeps common stock with ≥60 days of history, price ≥ $5, 20-day avg dollar volume ≥ $50M, 20-day avg bid-ask spread ≤ 5 bps, market cap ≥ $1B |
 | `risk_model` | Per-security volatility |
-| `data_lake` / `signal_lake` | Returns, then signals (20-day momentum, 5-day reversal) |
+| `data_lake` / `signal_lake` | Returns, then the signal: 5-day reversal (20-day momentum was dropped after measuring it) |
 | `cost_model` | Expected cost per trade: half the 20-day average quoted spread |
 | `combined_signal` | Averages signal z-scores into one forecast per security |
 | `audit` | Stops the day if any data is missing or invalid |

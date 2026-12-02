@@ -75,8 +75,13 @@ def main() -> None:
         if len(eligible) < 10:
             continue
         sizes.append(len(eligible))
-        signals = compute_signals({s: returns(closes[s]) for s in eligible})
+        rets = {s: returns(closes[s]) for s in eligible}
+        signals = compute_signals(rets)  # the strategy's current signals
         signals["combined"] = combine(signals)
+        # Candidates and retired signals, measured for the record.
+        signals["momentum_20d"] = {s: sum(r[-20:]) for s, r in rets.items()}  # retired 2026-12-02
+        signals["reversal_20d"] = {s: -v for s, v in signals["momentum_20d"].items()}
+        signals["blend_5d_20d_rev"] = combine({"r5": signals["reversal_5d"], "r20": signals["reversal_20d"]})
         for h in HORIZONS:
             if i + h >= len(days):
                 continue

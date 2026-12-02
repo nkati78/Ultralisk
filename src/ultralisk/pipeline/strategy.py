@@ -24,8 +24,9 @@ MIN_ADV_USD = 50_000_000.0  # average daily dollar volume
 MAX_SPREAD_BPS = 5.0  # average quoted bid-ask spread
 MIN_MARKET_CAP = 1_000_000_000.0
 
-# Return forecast. IC is an assumption, not yet estimated: fix it in-sample before research use.
-IC = 0.05  # correlation between the combined score and next-horizon returns
+# Return forecast. IC measured in-sample (Dec 2021 - Dec 2024, scripts/measure_ic.py): rank
+# correlation of the 5-day reversal score with the next 5 days' return.
+IC = 0.019  # correlation between the combined score and next-horizon returns
 HORIZON_DAYS = 5  # holding horizon the forecast and risk are measured over
 RISK_AVERSION = 2.0  # lambda: expected return given up per unit of variance
 
@@ -79,8 +80,9 @@ def zscore(values: dict[str, float]) -> dict[str, float]:
 
 
 def compute_signals(returns_by_id: dict[str, list[float]]) -> dict[str, dict[str, float]]:
+    """5-day reversal only. 20-day momentum was dropped on 2026-12-02: in-sample IC -0.008, and
+    blending it in (or its reversed form) lowered the combined IC below reversal alone."""
     return {
-        "momentum_20d": {sid: sum(r[-20:]) for sid, r in returns_by_id.items()},
         "reversal_5d": {sid: -sum(r[-5:]) for sid, r in returns_by_id.items()},
     }
 

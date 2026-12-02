@@ -6,6 +6,7 @@
 # using the ALPACA_* environment variables set for your user account.
 
 param([switch]$Remove)
+$ErrorActionPreference = "Stop"
 
 $taskName = "Ultralisk"
 if ($Remove) {
@@ -19,7 +20,8 @@ $python = Join-Path $repo ".venv\Scripts\python.exe"
 if (-not (Test-Path $python)) { throw "Python not found at $python; create the .venv and pip install -e '.[alpaca]' first." }
 
 $eastern = [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time")
-$startEastern = [DateTime]::Today.AddHours(8).AddMinutes(45)
+# "Unspecified" kind: the clock time is Eastern, not this machine's local time.
+$startEastern = [DateTime]::SpecifyKind([DateTime]::Today.AddHours(8).AddMinutes(45), [DateTimeKind]::Unspecified)
 $startLocal = [TimeZoneInfo]::ConvertTime($startEastern, $eastern, [TimeZoneInfo]::Local)
 
 $action = New-ScheduledTaskAction -Execute $python -Argument "-m ultralisk.live" -WorkingDirectory $repo

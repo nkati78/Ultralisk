@@ -22,7 +22,7 @@ EASTERN = ZoneInfo("America/New_York")
 SYMBOLS_PER_REQUEST = 200
 # Spreads are sampled from quotes in a short window at each of these times (Eastern), then averaged.
 SPREAD_SAMPLE_TIMES = tuple(time(h, m) for h in range(9, 16) for m in (15, 45))[1:]  # 09:45 .. 15:45
-SPREAD_SAMPLE_WINDOW = timedelta(seconds=2)
+SPREAD_SAMPLE_WINDOW = timedelta(milliseconds=250)  # liquid names quote many times a second; we only need the last
 
 
 @dataclass(frozen=True)
@@ -83,6 +83,16 @@ class AlpacaDataProvider:
         from alpaca.trading.requests import GetCalendarRequest
 
         return [c.date for c in self._trading.get_calendar(GetCalendarRequest(start=start, end=end))]
+
+    def market_hours(self, day: date) -> tuple[datetime, datetime] | None:
+        """(open, close) in Eastern time, or None when the market is closed that day.
+        Early-close days (e.g. the day after Thanksgiving) close at 13:00."""
+        from alpaca.trading.requests import GetCalendarRequest
+
+        sessions = self._trading.get_calendar(GetCalendarRequest(start=day, end=day))
+        if not sessions or sessions[0].date != day:
+            return None
+        return sessions[0].open.replace(tzinfo=EASTERN), sessions[0].close.replace(tzinfo=EASTERN)
 
     def previous_trading_day(self, day: date) -> date:
         return self.trading_days(day - timedelta(days=14), day - timedelta(days=1))[-1]

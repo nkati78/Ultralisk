@@ -1,0 +1,36 @@
+# Registers a Windows scheduled task that runs one Ultralisk trading day every weekday.
+#   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1            # install / update
+#   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove    # uninstall
+# The task starts at 08:45 US Eastern (converted to this machine's time zone). Ultralisk itself
+# exits on market holidays and stops at the close. It runs as you, only while you are logged on,
+# using the ALPACA_* environment variables set for your user account.
+
+param([switch]$Remove)
+
+$taskName = "Ultralisk"
+if ($Remove) {
+    Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+    Write-Output "Removed scheduled task '$taskName'."
+    exit 0
+}
+
+$repo = Split-Path -Parent $PSScriptRoot
+$python = Join-Path $repo ".venv\Scripts\python.exe"
+if (-not (Test-Path $python)) { throw "Python not found at $python; create the .venv and pip install -e '.[alpaca]' first." }
+
+$eastern = [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time")
+$startEastern = [DateTime]::Today.AddHours(8).AddMinutes(45)
+$startLocal = [TimeZoneInfo]::ConvertTime($startEastern, $eastern, [TimeZoneInfo]::Local)
+
+$action = New-ScheduledTaskAction -Execute $python -Argument "-m ultralisk.live" -WorkingDirectory $repo
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Tuesday, Wednesday, Thursday, Friday -At $startLocal
+$settings = New-ScheduledTaskSettingsSet `
+    -WakeToRun `
+    -StartWhenAvailable `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+    -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 5) `
+    -ExecutionTimeLimit (New-TimeSpan -Hours 10)
+
+Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
+    -Description "Ultralisk: one trading day on Alpaca (logs in var\logs)" -Force | Out-Null
+Write-Output ("Scheduled '$taskName' weekdays at {0:HH:mm} local (08:45 ET), running {1} -m ultralisk.live in {2}" -f $startLocal, $python, $repo)

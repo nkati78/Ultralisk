@@ -9,6 +9,9 @@ description = "Quant trading system for cross-sectional factor strategies, tradi
 requires-python = ">=3.11"
 dependencies = []
 
+[project.scripts]
+ultralisk-live = "ultralisk.live:main"
+
 [project.optional-dependencies]
 alpaca = ["alpaca-py>=0.45", "openpyxl>=3.1", "tzdata"]
 dev = ["pytest>=8", "alpaca-py>=0.45", "openpyxl>=3.1", "tzdata"]

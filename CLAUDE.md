@@ -38,10 +38,12 @@ pytest                    # run tests (testpaths = tests/)
 - Credentials: `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`, `ALPACA_PAPER_TRADE` (default true) — same names as Alpaca's MCP server. Never commit keys.
 - `.mcp.json` — Alpaca MCP server for Claude: paper only, toolsets `account,assets,stock-data,news` (no `trading`, so it can't place orders). Trading decisions stay in tested code.
 
-### Production runtime (target; live loop not built yet)
+### Production runtime
 
-- Ultralisk runs as a Python process (local machine for paper; a small cloud server for real money) and calls Alpaca's REST APIs directly via `alpaca-py`. Alpaca holds the account and executes orders. **MCP is not in the trading path** — it only lets Claude read the account in chat. No LLM makes trading decisions.
-- Day: a scheduled task starts the process before ~09:00 ET → pre-market pipeline → every 5 minutes 09:35–16:00: poll IEX prices for all candidates (batched snapshot calls, not streaming) → read positions/cash back from Alpaca (the broker is the source of truth, not the internal `Portfolio`) → decide → submit day market orders → at 16:00 cancel open orders and log.
+- `live.py` — `run_trading_day(provider, broker, now, sleep_until, dry_run)` + `main()` (`python -m ultralisk.live [--dry-run]`, console script `ultralisk-live`). Runs as a Python process (local machine for paper; a small cloud server for real money) calling Alpaca's REST APIs via `alpaca-py`. Alpaca holds the account and executes orders. **MCP is not in the trading path** — it only lets Claude read the account in chat. No LLM makes trading decisions.
+- `scripts/schedule_windows.ps1` — registers the "Ultralisk" Windows scheduled task: weekdays 08:45 ET (converted to local time), `.venv` python, repo as working dir; wake to run, start when available, restart up to 3× on failure, 10h limit. `-Remove` uninstalls. Runs only while the user is logged on; the process keeps Windows awake while it runs.
+- Day: exits if `market_hours` says closed → pre-market pipeline → at each `decision_times` slot (open+5m … close−5m; 12:55 on 13:00 early closes): cancel open orders, read positions/equity from Alpaca (source of truth, not the internal `Portfolio`), poll IEX prices for universe ∪ holdings (batched, not streaming), `decide_orders` (shared with the backtest's `IntradaySession`), submit sells first then buys, rounded to 6 decimals and never above the holding → at the close cancel open orders and log equity/positions. A late start skips missed slots; a rejected order is logged and the day continues; a crash exits non-zero so the scheduler restarts it.
+- Logs: `var/logs/<date>.log`.
 - Why 5-minute polling: slow signals (20d/5d, 5-day horizon) gain little from faster reaction but pay turnover; the free data plan streams only 30 symbols, while batched polling of ~500 fits 200 calls/min; it matches the 5-minute backtest bars. The interval is an untested default, to be compared (1/5/15/30 min) in backtests.
 - Failures: crash → positions stay at Alpaca, restart reads them back; network loss → no new orders, open day orders expire at close; emergency stop → kill the process, cancel/close from Alpaca's dashboard.
 
@@ -59,7 +61,7 @@ pytest                    # run tests (testpaths = tests/)
 
 ## Known gaps
 
-- No live trading loop yet: `AlpacaDataProvider` and `AlpacaBroker` exist but nothing runs `IntradaySession` against them. `IntradaySession` still fills its own simulated orders.
+- Unattended runs need the machine on and the user logged on. No alerting: failures are only in `var/logs/`. The Alpaca paper account defaults to $100k; reset it to ~$10k to match the sizing.
 - Backtests run on dummy data only (weekdays, no holidays). Real-data backtests need a vendor with historical index membership; holdings snapshots only start when first saved.
 - Live: market-cap and security-type screens are skipped (no Alpaca data); live prices are IEX-only.
 - Risk model is per-security volatility only (no covariance).

@@ -70,11 +70,26 @@ provider = AlpacaDataProvider.from_env()   # calendar, daily bars, sampled sprea
 broker = AlpacaBroker.from_env()           # account, positions, market orders (never short)
 ```
 
-How it runs in production (the live loop is not built yet): Ultralisk is a Python process that calls
-Alpaca's APIs directly. Before the open it runs the pre-market pipeline; then every 5 minutes it polls
-live prices, reads positions back from Alpaca, decides, and sends market orders, which Alpaca executes.
-Alpaca holds the cash and shares. The MCP server is not in this path: it only lets Claude read the
-account in chat. If the process stops, positions stay at Alpaca and are read back on restart.
+How it runs in production: Ultralisk is a Python process that calls Alpaca's APIs directly. Before
+the open it runs the pre-market pipeline; then every 5 minutes it polls live prices, reads positions
+back from Alpaca, decides, and sends market orders, which Alpaca executes. Alpaca holds the cash and
+shares. The MCP server is not in this path: it only lets Claude read the account in chat. If the
+process stops, positions stay at Alpaca and are read back on restart.
+
+### Running unattended
+
+```
+python -m ultralisk.live --dry-run     # one day: decide and log orders, send nothing
+python -m ultralisk.live               # one day: trade (paper unless ALPACA_PAPER_TRADE=false)
+
+powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          # run every weekday
+powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  # stop scheduling
+```
+
+The scheduled task starts at 08:45 ET each weekday; Ultralisk exits on holidays and stops at the close
+(including 13:00 early closes). Logs go to `var/logs/<date>.log`. The machine must be on and you must
+be logged on; the process keeps Windows awake while it runs. Reset the Alpaca paper account to about
+$10k so it matches the strategy's sizing.
 
 Index members come from the SPY and QQQ holdings files, saved daily under `var/` with the sampled
 spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-only toolsets).

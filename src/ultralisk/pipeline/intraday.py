@@ -15,6 +15,33 @@ from ultralisk.pipeline.strategy import (
 MIN_MARGIN_EQUITY_USD = 2_000.0  # FINRA minimum equity for a margin account
 
 
+def decide_orders(
+    premarket: PipelineState,
+    prices: dict[str, float],
+    shares: dict[str, float],
+    nav: float,
+    cost_bps: dict[str, float],
+    min_trade_usd: float = MIN_TRADE_USD,
+) -> dict[str, float]:
+    """Shares to trade now (negative = sell), given live prices and current holdings.
+
+    Shared by the backtest session and live trading, so both decide with the same code.
+    Signals use the live price as today's provisional close. Universe names without a live
+    price sit out this decision. Holdings outside the universe are sold. Below the margin
+    minimum equity, nothing trades.
+    """
+    if nav < MIN_MARGIN_EQUITY_USD:
+        return {}
+    universe = [sid for sid in premarket.combined_signal if sid in prices]
+    live_returns = {sid: returns(premarket.prices[sid] + [prices[sid]]) for sid in universe}
+    current = {sid: q * prices[sid] / nav for sid, q in shares.items()}
+    targets = target_weights(combine(compute_signals(live_returns)), premarket.risk, current, cost_bps)
+    return {
+        sid: delta * nav / prices[sid]
+        for sid, delta in trades_to_make(targets, current, nav, min_trade_usd).items()
+    }
+
+
 class IntradaySession:
     """Trades one day on live prices, using the pre-market run for the universe, history, and risk.
 
@@ -58,18 +85,14 @@ class IntradaySession:
         self._pending.clear()
 
     def _decide(self) -> None:
-        live_returns = {
-            sid: returns(self._premarket.prices[sid] + [self.prices[sid]]) for sid in self._universe
-        }
-        nav = self.portfolio.value(self.prices)
-        if nav < MIN_MARGIN_EQUITY_USD:
-            return
-        current = self.portfolio.weights(self.prices)
-        targets = target_weights(
-            combine(compute_signals(live_returns)), self._premarket.risk, current, self._cost_bps
+        self._pending = decide_orders(
+            self._premarket,
+            self.prices,
+            self.portfolio.shares,
+            self.portfolio.value(self.prices),
+            self._cost_bps,
+            self._min_trade_usd,
         )
-        for sid, delta in trades_to_make(targets, current, nav, self._min_trade_usd).items():
-            self._pending[sid] = delta * nav / self.prices[sid]
 
     def _fill_pending(self, timestamp: datetime, prices: dict[str, float]) -> None:
         for sid, quantity in self._pending.items():

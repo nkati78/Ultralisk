@@ -113,6 +113,10 @@ against the price seen when deciding. The machine must be on and you must
 be logged on; the process runs without a window and keeps Windows awake while it runs. Paper trading runs on Alpaca's default
 $100k account; position sizes are percentages, so results compare in % terms with a $10k account.
 
+All data (history cache, logs, decisions, fills) lives under `var/` in the repo, or wherever
+`ULTRALISK_DATA_DIR` points. Point it outside synced folders such as OneDrive or Dropbox (e.g.
+`C:\UltraliskData`): they upload thousands of cache files and can lock a file while it is written.
+
 Index members come from the SPY and QQQ holdings files, saved daily under `var/` with the sampled
 spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-only toolsets).
 

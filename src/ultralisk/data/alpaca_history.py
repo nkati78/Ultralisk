@@ -189,8 +189,23 @@ class AlpacaHistoryProvider:
         history before `start`, spreads from ADV_DAYS before, 5-minute bars for the period.
         Resumable: days already cached are skipped."""
         days = self.trading_days(start, end)
-        symbols = sorted({s for d in days for index in ("SPX", "NDX") for s in self.index_constituents(index, d)})
+        spread_days = self.trading_days(start - timedelta(days=ADV_DAYS * 2 + 14), end)[-(len(days) + ADV_DAYS):]
+        members = {d: {s for index in ("SPX", "NDX") for s in self.index_constituents(index, d)} for d in spread_days}
+        symbols = sorted(set().union(*(members[d] for d in days)))
         self._log(f"{len(symbols)} symbols were SPX or NDX members between {days[0]} and {days[-1]} ({len(days)} days)")
+
+        # Per-day symbol sets, so a long range doesn't fetch every symbol on every day. A day's bars
+        # cover its members and the previous day's (a stock leaving the index is sold on its first
+        # day out). A day's spreads cover anyone who is a member within the ADV_DAYS window that
+        # reads that day, or the day before (exit costs).
+        position = {d: i for i, d in enumerate(spread_days)}
+
+        def bar_symbols(d: date) -> list[str]:
+            return sorted(members[d] | members[spread_days[position[d] - 1]])
+
+        def spread_symbols(d: date) -> list[str]:
+            i = position[d]
+            return sorted(set().union(*(members[x] for x in spread_days[max(i - 1, 0):i + ADV_DAYS + 2])))
 
         # The pre-market run reads LOOKBACK_DAYS bars up to the previous close, searching back
         # LOOKBACK_DAYS * 2 + 14 calendar days (see _daily_window).
@@ -200,12 +215,11 @@ class AlpacaHistoryProvider:
 
         bar_days = [d for d in days if not (self._cache / "bars5" / f"{d.isoformat()}.json.gz").exists()]
         self._log(f"5-minute bars: {len(bar_days)} days to download")
-        self._parallel(bar_days, lambda d: self._download_bars5(symbols, d), "5-minute bars", workers)
+        self._parallel(bar_days, lambda d: self._download_bars5(bar_symbols(d), d), "5-minute bars", workers)
 
-        spread_days = self.trading_days(start - timedelta(days=ADV_DAYS * 2 + 14), end)[-(len(days) + ADV_DAYS):]
-        todo = [d for d in spread_days if set(symbols) - set(self._spreads.load(SPREAD_KIND, d) or {})]
+        todo = [d for d in spread_days if set(spread_symbols(d)) - set(self._spreads.load(SPREAD_KIND, d) or {})]
         self._log(f"spreads: {len(todo)} days to sample")
-        self._parallel(todo, lambda d: self.spreads(symbols, d, 1), "spreads", workers)
+        self._parallel(todo, lambda d: self.spreads(spread_symbols(d), d, 1), "spreads", workers)
 
     def _download_daily(self, symbols: list[str], days: list[date]) -> None:
         missing = [d for d in days if not (self._cache / "daily" / f"{d.isoformat()}.json.gz").exists()]

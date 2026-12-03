@@ -1,5 +1,7 @@
 """Real-data backtest inputs: rebuilt index membership and the Alpaca history cache (fake clients)."""
 
+import gzip
+import json
 import math
 import random
 from datetime import UTC, date, datetime, time, timedelta
@@ -11,7 +13,7 @@ import pytest
 
 from ultralisk.backtest.runner import run_backtest
 from ultralisk.data.alpaca import EASTERN
-from ultralisk.data.alpaca_history import AlpacaHistoryProvider
+from ultralisk.data.alpaca_history import SPREAD_KIND, AlpacaHistoryProvider
 from ultralisk.data.membership import IndexChange, IndexHistory, parse_changes_wikitext
 from ultralisk.strategies import REBOUND
 
@@ -134,6 +136,25 @@ def test_download_fills_the_cache_and_a_second_run_downloads_nothing(tmp_path: P
     assert data.quote_requests == requests
     assert provider.prices(["AAA"], DAYS[35], 5)["AAA"] == [131.0, 132.0, 133.0, 134.0, 135.0]
     assert provider.spreads(["AAA"], DAYS[35], 20)["AAA"] == pytest.approx([2.0] * 20)
+
+
+def test_download_fetches_each_day_only_the_symbols_that_day_needs(tmp_path: Path) -> None:
+    history = IndexHistory({"SPX": ["AAA", "BBB", "DDD"], "NDX": []}, DAYS[-1], [IndexChange(DAYS[60], "SPX", "DDD", "CCC")])
+    provider = AlpacaHistoryProvider(FakeTrading(), FakeData(), history, tmp_path, log=lambda _: None)
+    provider.download(DAYS[30], DAYS[-1], workers=2)
+
+    def bars(d: date) -> set[str]:
+        with gzip.open(tmp_path / "history" / "bars5" / f"{d.isoformat()}.json.gz", "rt") as f:
+            return set(json.load(f))
+
+    def spreads(d: date) -> set[str]:
+        return set(provider._spreads.load(SPREAD_KIND, d) or {})
+
+    assert bars(DAYS[59]) == {"AAA", "BBB", "CCC"}
+    assert bars(DAYS[60]) == {"AAA", "BBB", "CCC", "DDD"}  # CCC can still be sold on its first day out
+    assert bars(DAYS[61]) == {"AAA", "BBB", "DDD"}
+    assert "DDD" not in spreads(DAYS[30]) and "DDD" in spreads(DAYS[40])  # DDD's first screens read DAYS[40]
+    assert "CCC" not in spreads(DAYS[62])
 
 
 def test_decisions_use_the_last_trade_before_and_fill_at_the_first_trade_after(tmp_path: Path) -> None:

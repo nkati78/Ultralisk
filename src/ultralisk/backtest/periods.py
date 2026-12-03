@@ -10,3 +10,11 @@ from datetime import date
 IN_SAMPLE = (date(2021, 12, 1), date(2024, 12, 31))
 VALIDATION = (date(2025, 1, 1), date(2025, 12, 31))
 HOLDOUT = (date(2026, 1, 1), date(2026, 9, 30))
+EXCLUDED = (date(2026, 10, 1), date(2026, 12, 31))
+
+PERIODS = {"in_sample": IN_SAMPLE, "validation": VALIDATION, "holdout": HOLDOUT, "excluded": EXCLUDED}
+
+
+def touched(start: date, end: date) -> list[str]:
+    """The periods a date range overlaps, in order."""
+    return [name for name, (lo, hi) in PERIODS.items() if start <= hi and lo <= end]

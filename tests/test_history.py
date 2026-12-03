@@ -13,6 +13,7 @@ from ultralisk.backtest.runner import run_backtest
 from ultralisk.data.alpaca import EASTERN
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.membership import IndexChange, IndexHistory, parse_changes_wikitext
+from ultralisk.strategies import REBOUND
 
 WIKITEXT = """
 {| class="wikitable sortable" id="changes"
@@ -151,7 +152,7 @@ def test_backtest_runs_on_the_history_cache(tmp_path: Path) -> None:
     provider = _provider(tmp_path, FakeData())
     provider.download(DAYS[-3], DAYS[-1], workers=1)
 
-    result = run_backtest(provider, DAYS[-3], DAYS[-1], interval_minutes=60, cost_bps=0.0, benchmark="SPY")  # plumbing, not economics
+    result = run_backtest(provider, REBOUND, DAYS[-3], DAYS[-1], interval_minutes=60, cost_bps=0.0, benchmark="SPY")  # plumbing, not economics
 
     assert [d.day for d in result.daily] == DAYS[-3:]
     assert result.daily[0].fills > 0

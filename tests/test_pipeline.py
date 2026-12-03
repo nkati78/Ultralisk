@@ -1,8 +1,11 @@
+from dataclasses import replace
 from datetime import date, datetime
 from graphlib import CycleError
+from pathlib import Path
 
 import pytest
 
+from ultralisk.backtest import periods, trials
 from ultralisk.backtest.runner import run_backtest
 from ultralisk.data.dummy import BARS_PER_DAY, DummyDataProvider
 from ultralisk.pipeline.intraday import decide_orders
@@ -10,6 +13,7 @@ from ultralisk.pipeline.orchestrator import Orchestrator, Stage
 from ultralisk.pipeline.portfolio import Portfolio
 from ultralisk.pipeline.state import PipelineState
 from ultralisk.pipeline.strategy import build_premarket_pipeline, target_weights, trades_to_make
+from ultralisk.strategies import REBOUND
 
 DAY = date(2025, 6, 4)  # a Wednesday
 
@@ -35,7 +39,7 @@ def test_index_membership_is_point_in_time() -> None:
 
 
 def test_candidates_are_spx_or_ndx_members_only() -> None:
-    state = build_premarket_pipeline(DummyDataProvider()).run(PipelineState(as_of=DAY))
+    state = build_premarket_pipeline(DummyDataProvider(), REBOUND).run(PipelineState(as_of=DAY))
 
     assert {"AAA", "S29"} <= set(state.universe)  # SPX+NDX, NDX only
     assert "S31" not in state.universe  # in neither index
@@ -88,7 +92,7 @@ def test_orchestrator_rejects_cycles() -> None:
 def test_premarket_uses_only_closes_before_the_trading_day() -> None:
     provider = DummyDataProvider()
 
-    state = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
+    state = build_premarket_pipeline(provider, REBOUND).run(PipelineState(as_of=DAY))
 
     yesterday_close = provider.prices(["SEC0001"], date(2025, 6, 3), 1)["SEC0001"][-1]
     assert state.prices["SEC0001"][-1] == yesterday_close
@@ -96,7 +100,7 @@ def test_premarket_uses_only_closes_before_the_trading_day() -> None:
 
 
 def test_screens_exclude_securities_that_fail_criteria() -> None:
-    state = build_premarket_pipeline(DummyDataProvider()).run(PipelineState(as_of=date(2023, 1, 10)))
+    state = build_premarket_pipeline(DummyDataProvider(), REBOUND).run(PipelineState(as_of=date(2023, 1, 10)))
 
     assert state.excluded == {
         "SEC0008": "history",  # listed 2023-01-01
@@ -112,7 +116,7 @@ def test_screens_exclude_securities_that_fail_criteria() -> None:
 def test_costs_are_half_the_recent_spread_known_before_the_open() -> None:
     provider = DummyDataProvider()
 
-    state = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
+    state = build_premarket_pipeline(provider, REBOUND).run(PipelineState(as_of=DAY))
 
     spreads = provider.spreads(["SEC0001"], date(2025, 6, 3), 20)["SEC0001"]
     assert state.cost_bps["SEC0001"] == pytest.approx(sum(spreads) / len(spreads) / 2)
@@ -138,7 +142,7 @@ RISK = 0.02  # daily volatility used for every security in the sizing tests
 def test_target_weights_are_long_only_capped_and_keep_a_cash_buffer() -> None:
     combined = {f"S{i}": z for i, z in enumerate([3.0, 2.0, 1.5, 1.2, 1.0, 0.8, 0.5, 0.2, -0.5, -1.0, -2.0])}
 
-    weights = target_weights(combined, dict.fromkeys(combined, RISK), current={}, cost_bps=dict.fromkeys(combined, 0.0), risk_aversion=0.1)
+    weights = target_weights(combined, dict.fromkeys(combined, RISK), current={}, cost_bps=dict.fromkeys(combined, 0.0), strategy=replace(REBOUND, risk_aversion=0.1))
 
     assert all(0.0 <= w <= 0.15 + 1e-9 for w in weights.values())
     assert sum(weights.values()) == pytest.approx(0.97, abs=1e-6)
@@ -148,7 +152,7 @@ def test_target_weights_are_long_only_capped_and_keep_a_cash_buffer() -> None:
 def test_target_weights_hold_at_most_max_positions() -> None:
     combined = {"A": 3.0, "B": 2.0, "C": 1.0, "D": 0.5}
 
-    weights = target_weights(combined, dict.fromkeys(combined, RISK), current={}, cost_bps=dict.fromkeys(combined, 0.0), max_positions=2)
+    weights = target_weights(combined, dict.fromkeys(combined, RISK), current={}, cost_bps=dict.fromkeys(combined, 0.0), strategy=replace(REBOUND, max_positions=2))
 
     assert {sid for sid, w in weights.items() if w > 0} == {"A", "B"}
 
@@ -158,8 +162,8 @@ def test_costs_keep_holdings_when_the_forecast_barely_changes() -> None:
     risk = dict.fromkeys(combined, RISK)
     current = {"A": 0.0045, "B": 0.0040}  # near the cost-free optimum (~0.0043, ~0.0038)
 
-    without_costs = target_weights(combined, risk, current, dict.fromkeys(combined, 0.0), risk_aversion=50.0)
-    with_costs = target_weights(combined, risk, current, dict.fromkeys(combined, 5.0), risk_aversion=50.0)
+    without_costs = target_weights(combined, risk, current, dict.fromkeys(combined, 0.0), replace(REBOUND, risk_aversion=50.0))
+    with_costs = target_weights(combined, risk, current, dict.fromkeys(combined, 5.0), replace(REBOUND, risk_aversion=50.0))
 
     assert without_costs != pytest.approx(current)
     assert with_costs == pytest.approx(current)
@@ -168,7 +172,7 @@ def test_costs_keep_holdings_when_the_forecast_barely_changes() -> None:
 def test_costs_still_trade_when_the_forecast_changes_a_lot() -> None:
     combined = {"A": 3.0, "B": -2.0}
 
-    weights = target_weights(combined, dict.fromkeys(combined, RISK), {"A": 0.05, "B": 0.10}, dict.fromkeys(combined, 5.0))
+    weights = target_weights(combined, dict.fromkeys(combined, RISK), {"A": 0.05, "B": 0.10}, dict.fromkeys(combined, 5.0), REBOUND)
 
     assert weights["A"] > 0.05
     assert weights["B"] == 0.0
@@ -178,7 +182,7 @@ def test_held_name_keeps_its_slot_against_a_slightly_better_new_name() -> None:
     combined = {"HELD": 1.0, "NEW": 1.02}
 
     weights = target_weights(
-        combined, dict.fromkeys(combined, RISK), {"HELD": 0.10}, dict.fromkeys(combined, 5.0), max_positions=1
+        combined, dict.fromkeys(combined, RISK), {"HELD": 0.10}, dict.fromkeys(combined, 5.0), replace(REBOUND, max_positions=1)
     )
 
     assert weights["HELD"] > 0
@@ -230,17 +234,17 @@ def test_decision_prices_follow_the_live_schedule_and_fill_after_the_decision() 
 
 def test_no_orders_below_margin_minimum_equity() -> None:
     provider = DummyDataProvider()
-    premarket = build_premarket_pipeline(provider).run(PipelineState(as_of=DAY))
+    premarket = build_premarket_pipeline(provider, REBOUND).run(PipelineState(as_of=DAY))
     prices = provider.decision_prices(list(premarket.combined_signal), DAY, 5)[0].decide
 
-    assert decide_orders(premarket, prices, {}, 1_999.0, premarket.cost_bps).orders == {}
-    assert decide_orders(premarket, prices, {}, 2_000.0, premarket.cost_bps).orders
+    assert decide_orders(premarket, REBOUND, prices, {}, 1_999.0, premarket.cost_bps).orders == {}
+    assert decide_orders(premarket, REBOUND, prices, {}, 2_000.0, premarket.cost_bps).orders
 
 
 # --- backtest ---
 
 def test_backtest_runs_through_a_delisting() -> None:
-    result = run_backtest(DummyDataProvider(), start=date(2024, 6, 17), end=date(2024, 7, 12))
+    result = run_backtest(DummyDataProvider(), REBOUND, start=date(2024, 6, 17), end=date(2024, 7, 12))
 
     assert [d.day for d in result.daily] == DummyDataProvider().trading_days(date(2024, 6, 17), date(2024, 7, 12))
     assert all(d.nav > 0 for d in result.daily)
@@ -252,7 +256,28 @@ def test_backtest_runs_through_a_delisting() -> None:
 
 
 def test_longer_intervals_trade_less() -> None:
-    every_5 = run_backtest(DummyDataProvider(), start=date(2024, 6, 17), end=date(2024, 6, 28), interval_minutes=5)
-    hourly = run_backtest(DummyDataProvider(), start=date(2024, 6, 17), end=date(2024, 6, 28), interval_minutes=60)
+    every_5 = run_backtest(DummyDataProvider(), REBOUND, start=date(2024, 6, 17), end=date(2024, 6, 28), interval_minutes=5)
+    hourly = run_backtest(DummyDataProvider(), REBOUND, start=date(2024, 6, 17), end=date(2024, 6, 28), interval_minutes=60)
 
     assert sum(d.fills for d in hourly.daily) < sum(d.fills for d in every_5.daily)
+
+# --- research trials ---
+
+def test_periods_touched_by_a_date_range() -> None:
+    assert periods.touched(date(2024, 6, 1), date(2024, 12, 31)) == ["in_sample"]
+    assert periods.touched(date(2024, 12, 1), date(2026, 1, 5)) == ["in_sample", "validation", "holdout"]
+    assert periods.touched(date(2026, 10, 1), date(2026, 12, 1)) == ["excluded"]
+
+
+def test_every_trial_is_logged_with_what_is_needed_to_rerun_it(tmp_path: Path) -> None:
+    path = tmp_path / "trials.jsonl"
+    variant = replace(REBOUND, name="rebound_wide", max_positions=20)
+
+    trials.record_trial("backtest", REBOUND, date(2022, 1, 3), date(2022, 6, 30), {"interval_minutes": 60}, {"sharpe": 0.5}, path)
+    log = trials.record_trial("ic", variant, date(2025, 1, 2), date(2025, 3, 31), {}, {"combined h=5": {"mean_ic": 0.01}}, path)
+
+    assert [t["strategy"] for t in log] == ["rebound", "rebound_wide"]
+    assert log[0]["periods"] == ["in_sample"] and log[1]["periods"] == ["validation"]
+    assert log[0]["settings"] == {"interval_minutes": 60} and log[0]["results"] == {"sharpe": 0.5}
+    assert log[1]["parameters"]["max_positions"] == 20
+    assert log[1]["parameters"]["signals"] == "reversal_5d"  # the signal function, by name

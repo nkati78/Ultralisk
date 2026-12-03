@@ -7,13 +7,7 @@ from ultralisk.data.base import BacktestDataProvider
 from ultralisk.pipeline.intraday import decide_orders
 from ultralisk.pipeline.portfolio import Portfolio
 from ultralisk.pipeline.state import PipelineState
-from ultralisk.pipeline.strategy import (
-    ADV_DAYS,
-    MAX_SPREAD_BPS,
-    MIN_TRADE_USD,
-    build_premarket_pipeline,
-    half_spread_bps,
-)
+from ultralisk.pipeline.strategy import ADV_DAYS, Strategy, build_premarket_pipeline, half_spread_bps
 
 TRADING_DAYS_PER_YEAR = 252
 DECISION_INTERVAL_MINUTES = 5  # the live default
@@ -39,10 +33,10 @@ class BacktestResult:
 
 def run_backtest(
     provider: BacktestDataProvider,
+    strategy: Strategy,
     start: date,
     end: date,
     interval_minutes: int = DECISION_INTERVAL_MINUTES,
-    min_trade_usd: float = MIN_TRADE_USD,
     cost_bps: float | None = None,  # None: half each name's quoted spread; a number: flat cost (0 = gross)
     initial_cash: float = 10_000.0,
     benchmark: str | None = None,  # e.g. "SPY": its daily close-to-close return, compared in the summary
@@ -50,7 +44,7 @@ def run_backtest(
     """For each trading day: the pre-market run, then the live decision schedule. Each decision
     uses the last trade before its time; its orders fill at the first trade after it, paying the
     cost. Holdings that left the universe are sold at the first decision, like live."""
-    pipeline = build_premarket_pipeline(provider)
+    pipeline = build_premarket_pipeline(provider, strategy)
     portfolio = Portfolio(cash=initial_cash)
     nav = initial_cash
     daily: list[DailyRecord] = []
@@ -61,7 +55,7 @@ def run_backtest(
         costs = dict(premarket.cost_bps) if cost_bps is None else dict.fromkeys(premarket.combined_signal, cost_bps)
         for sid in [s for s in portfolio.shares if s not in costs]:
             spreads = provider.spreads([sid], day, ADV_DAYS)[sid]
-            costs[sid] = cost_bps if cost_bps is not None else half_spread_bps(spreads) if spreads else MAX_SPREAD_BPS / 2
+            costs[sid] = cost_bps if cost_bps is not None else half_spread_bps(spreads) if spreads else strategy.max_spread_bps / 2
         # Last close, for holdings with no trade today (e.g. delisted): they are sold at it.
         last_close = {sid: closes[-1] for sid, closes in provider.prices(ids, provider.previous_trading_day(day), 1).items() if closes}
 
@@ -69,7 +63,7 @@ def run_backtest(
         prices = dict(last_close)
         for point in provider.decision_prices(ids, day, interval_minutes):
             prices |= point.decide
-            orders = decide_orders(premarket, prices, portfolio.shares, portfolio.value(prices), costs, min_trade_usd).orders
+            orders = decide_orders(premarket, strategy, prices, portfolio.shares, portfolio.value(prices), costs).orders
             for sid, quantity in orders.items():
                 price = point.fill.get(sid, prices[sid])
                 portfolio.trade(sid, quantity, price, costs[sid])

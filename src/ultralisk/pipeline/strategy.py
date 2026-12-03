@@ -1,40 +1,59 @@
-"""The current strategy: signals, combination, target weights, and trade rules.
+"""What a strategy is, and the building blocks strategies share: screens, signal combination,
+target weights, trade rules, and the pre-market pipeline.
 
+The strategies themselves (their signals and parameters) are defined in `ultralisk.strategies`.
 The pure functions here are used twice: by the pre-market pipeline on yesterday's closes,
 and by the intraday session on closes plus the live price.
 """
 
 import math
+from collections.abc import Callable
+from dataclasses import dataclass
 from statistics import mean, stdev
 
 from ultralisk.data.base import DataProvider
 from ultralisk.pipeline.orchestrator import Orchestrator, Stage
 from ultralisk.pipeline.state import PipelineState
 
-LOOKBACK_DAYS = 60
-
-# Candidates: point-in-time members of the S&P 500 or Nasdaq-100 (the index QQQ tracks).
-CANDIDATE_INDEXES = ("SPX", "NDX")
-
-# Universe screens, all evaluated on data through the previous close.
-ALLOWED_SECURITY_TYPES = ("common",)
-MIN_PRICE = 5.0
+# Data windows, shared by every strategy (the history cache is downloaded to cover them).
+LOOKBACK_DAYS = 60  # daily closes the pre-market run reads
 ADV_DAYS = 20  # window for the liquidity and spread averages
-MIN_ADV_USD = 50_000_000.0  # average daily dollar volume
-MAX_SPREAD_BPS = 5.0  # average quoted bid-ask spread
-MIN_MARKET_CAP = 1_000_000_000.0
 
-# Return forecast. IC measured in-sample (Dec 2021 - Dec 2024, scripts/measure_ic.py): rank
-# correlation of the 5-day reversal score with the next 5 days' return.
-IC = 0.019  # correlation between the combined score and next-horizon returns
-HORIZON_DAYS = 5  # holding horizon the forecast and risk are measured over
-RISK_AVERSION = 2.0  # lambda: expected return given up per unit of variance
+# Signals: daily returns per security (oldest first; intraday, the last one runs to the live
+# price) -> {signal name: {security id: score}}. Higher scores mean higher expected returns.
+SignalFn = Callable[[dict[str, list[float]]], dict[str, dict[str, float]]]
 
-# Position sizing, for a retail-sized (~$10k) margin account. No leverage: invested weight < 100%.
-MAX_POSITIONS = 10
-MAX_WEIGHT = 0.15
-CASH_BUFFER = 0.03
-MIN_TRADE_USD = 100.0
+
+@dataclass(frozen=True)
+class Strategy:
+    """Everything that differs between strategies. Backtests, IC measurement and live trading
+    all take one, so trying a new idea means defining a new Strategy, not editing the live one.
+    Make variants with `dataclasses.replace(...)` under a new name."""
+
+    name: str
+    description: str
+    signals: SignalFn
+
+    # Candidates: point-in-time members of these indexes ("SPX", "NDX").
+    candidate_indexes: tuple[str, ...]
+
+    # Universe screens, all evaluated on data through the previous close.
+    allowed_security_types: tuple[str, ...]
+    min_price: float
+    min_adv_usd: float  # average daily dollar volume
+    max_spread_bps: float  # average quoted bid-ask spread
+    min_market_cap: float
+
+    # Return forecast: alpha = ic x volatility x score over the horizon.
+    ic: float  # correlation between the combined score and next-horizon returns
+    horizon_days: int  # holding horizon the forecast and risk are measured over
+    risk_aversion: float  # lambda: expected return given up per unit of variance
+
+    # Position sizing. Long-only, no leverage: invested weight <= 1 - cash_buffer.
+    max_positions: int
+    max_weight: float
+    cash_buffer: float
+    min_trade_usd: float
 
 
 def half_spread_bps(spreads_bps: list[float]) -> float:
@@ -43,29 +62,30 @@ def half_spread_bps(spreads_bps: list[float]) -> float:
 
 
 def screen_failure(
+    strategy: Strategy,
     security_type: str | None,
     closes: list[float],
     volumes: list[float],
     spreads_bps: list[float],
     shares_outstanding: float | None,
 ) -> str | None:
-    """The first screen a security fails, or None if it passes them all.
+    """The first of the strategy's screens a security fails, or None if it passes them all.
 
     A security type or share count of None means the data source doesn't provide it, and that
     screen is skipped (e.g. index members from ETF holdings, which are all large common stocks).
     Missing spread data fails the spread screen, since costs can't be estimated without it.
     """
-    if security_type is not None and security_type not in ALLOWED_SECURITY_TYPES:
+    if security_type is not None and security_type not in strategy.allowed_security_types:
         return "security_type"
     if len(closes) < LOOKBACK_DAYS:
         return "history"
-    if closes[-1] < MIN_PRICE:
+    if closes[-1] < strategy.min_price:
         return "price"
-    if mean(c * v for c, v in zip(closes[-ADV_DAYS:], volumes[-ADV_DAYS:])) < MIN_ADV_USD:
+    if mean(c * v for c, v in zip(closes[-ADV_DAYS:], volumes[-ADV_DAYS:])) < strategy.min_adv_usd:
         return "liquidity"
-    if not spreads_bps or mean(spreads_bps[-ADV_DAYS:]) > MAX_SPREAD_BPS:
+    if not spreads_bps or mean(spreads_bps[-ADV_DAYS:]) > strategy.max_spread_bps:
         return "spread"
-    if shares_outstanding is not None and closes[-1] * shares_outstanding < MIN_MARKET_CAP:
+    if shares_outstanding is not None and closes[-1] * shares_outstanding < strategy.min_market_cap:
         return "market_cap"
     return None
 
@@ -79,21 +99,13 @@ def zscore(values: dict[str, float]) -> dict[str, float]:
     return {k: (v - mu) / sd for k, v in values.items()}
 
 
-def compute_signals(returns_by_id: dict[str, list[float]]) -> dict[str, dict[str, float]]:
-    """5-day reversal only. 20-day momentum was dropped on 2026-12-02: in-sample IC -0.008, and
-    blending it in (or its reversed form) lowered the combined IC below reversal alone."""
-    return {
-        "reversal_5d": {sid: -sum(r[-5:]) for sid, r in returns_by_id.items()},
-    }
-
-
 def combine(signals: dict[str, dict[str, float]]) -> dict[str, float]:
     zscores = [zscore(s) for s in signals.values()]
     return {sid: mean(z[sid] for z in zscores) for sid in zscores[0]}
 
 
 def expected_returns(
-    combined: dict[str, float], risk: dict[str, float], ic: float = IC, horizon_days: int = HORIZON_DAYS
+    combined: dict[str, float], risk: dict[str, float], ic: float, horizon_days: int
 ) -> dict[str, float]:
     """Forecast return over the holding horizon: alpha = IC x volatility x score (Grinold).
 
@@ -108,13 +120,9 @@ def target_weights(
     risk: dict[str, float],
     current: dict[str, float],
     cost_bps: dict[str, float],
-    risk_aversion: float = RISK_AVERSION,
-    horizon_days: int = HORIZON_DAYS,
-    max_positions: int = MAX_POSITIONS,
-    max_weight: float = MAX_WEIGHT,
-    cash_buffer: float = CASH_BUFFER,
+    strategy: Strategy,
 ) -> dict[str, float]:
-    """Long-only weights maximizing, per security over the horizon,
+    """Long-only weights maximizing, per security over the strategy's horizon,
 
         alpha * w - risk_aversion * variance * w^2 - cost * |w - current|
 
@@ -124,12 +132,14 @@ def target_weights(
     of moving exceeds the cost. For position slots, a held name is only displaced by one whose
     alpha beats it by more than the cost of switching (sell one, buy the other).
     """
+    horizon_days, risk_aversion = strategy.horizon_days, strategy.risk_aversion
+    max_weight, cash_buffer = strategy.max_weight, strategy.cash_buffer
     cost = {sid: cost_bps[sid] / 10_000 for sid in combined}
-    alpha = expected_returns(combined, risk, horizon_days=horizon_days)
+    alpha = expected_returns(combined, risk, strategy.ic, horizon_days)
     variance = {sid: risk[sid] ** 2 * horizon_days for sid in combined}
     held = {sid for sid, w in current.items() if w > 0}
     slot_score = {sid: a + (2 * cost[sid] if sid in held else 0.0) for sid, a in alpha.items()}
-    eligible = set(sorted(slot_score, key=lambda sid: -slot_score[sid])[:max_positions])
+    eligible = set(sorted(slot_score, key=lambda sid: -slot_score[sid])[:strategy.max_positions])
 
     def weights_at(mu: float) -> dict[str, float]:
         """Best weight per security when capital is charged `mu` per unit (the budget's shadow price)."""
@@ -161,7 +171,7 @@ def target_weights(
 
 
 def trades_to_make(
-    targets: dict[str, float], current: dict[str, float], nav: float, min_trade_usd: float = MIN_TRADE_USD
+    targets: dict[str, float], current: dict[str, float], nav: float, min_trade_usd: float
 ) -> dict[str, float]:
     """Weight changes to make. Skips trades smaller than `min_trade_usd`, except exits of
     holdings that have no target (they left the universe, so they always trade)."""
@@ -173,9 +183,9 @@ def trades_to_make(
     return trades
 
 
-def build_premarket_pipeline(provider: DataProvider) -> Orchestrator:
+def build_premarket_pipeline(provider: DataProvider, strategy: Strategy) -> Orchestrator:
     def universe(state: PipelineState) -> None:
-        members = (t for index in CANDIDATE_INDEXES for t in provider.index_constituents(index, state.as_of))
+        members = (t for index in strategy.candidate_indexes for t in provider.index_constituents(index, state.as_of))
         state.universe = list(dict.fromkeys(members))  # union, without duplicates, in order
 
     def symbology(state: PipelineState) -> None:
@@ -192,6 +202,7 @@ def build_premarket_pipeline(provider: DataProvider) -> Orchestrator:
         last_close = provider.previous_trading_day(state.as_of)
         for ticker, sid in list(state.security_ids.items()):
             failure = screen_failure(
+                strategy,
                 provider.security_type(sid),
                 state.prices[sid],
                 state.volumes[sid],
@@ -213,7 +224,7 @@ def build_premarket_pipeline(provider: DataProvider) -> Orchestrator:
         state.returns = {sid: returns(p) for sid, p in state.prices.items()}
 
     def signal_lake(state: PipelineState) -> None:
-        state.signals = compute_signals(state.returns)
+        state.signals = strategy.signals(state.returns)
 
     def combined_signal(state: PipelineState) -> None:
         state.combined_signal = combine(state.signals)

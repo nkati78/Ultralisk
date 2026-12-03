@@ -17,6 +17,7 @@ from ultralisk.data.store import LocalStore
 from ultralisk.execution.alpaca import AlpacaBroker
 from ultralisk.pipeline.state import PipelineState
 from ultralisk.pipeline.strategy import build_premarket_pipeline
+from ultralisk.strategies import REBOUND
 
 HOLIDAY = date(2025, 7, 4)  # a Friday
 TODAY = date(2025, 9, 2)
@@ -184,7 +185,7 @@ def test_premarket_pipeline_runs_on_alpaca_data(tmp_path: Path) -> None:
     data = FakeDataClient({"AAA": 2.0, "BBB": 3.0, "CCC": 1.5, "WIDE": 12.0})
     provider = _provider(tmp_path, data, members={"SPX": ["AAA", "BBB", "WIDE"], "NDX": ["CCC"]})
 
-    state = build_premarket_pipeline(provider).run(PipelineState(as_of=TODAY))
+    state = build_premarket_pipeline(provider, REBOUND).run(PipelineState(as_of=TODAY))
 
     assert set(state.combined_signal) == {"AAA", "BBB", "CCC"}
     assert state.excluded == {"WIDE": "spread"}

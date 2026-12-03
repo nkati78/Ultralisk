@@ -1,7 +1,8 @@
-﻿"""Unattended live trading for one day on Alpaca. A scheduler starts it each weekday morning:
+"""Unattended live trading for one day on Alpaca. A scheduler starts it each weekday morning:
 
-    python -m ultralisk.live            # trade (paper unless ALPACA_PAPER_TRADE=false)
+    python -m ultralisk.live            # trade the live strategy (paper unless ALPACA_PAPER_TRADE=false)
     python -m ultralisk.live --dry-run  # decide and log orders, send nothing
+    python -m ultralisk.live --strategy NAME  # trade another registered strategy
 
 It exits on market holidays, runs the pre-market pipeline, then every 5 minutes from the open
 until 5 minutes before the close (13:00 on early-close days): reads positions and equity back
@@ -25,13 +26,14 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
+from ultralisk import strategies
 from ultralisk.data.alpaca import EASTERN, AlpacaCredentials, AlpacaDataProvider
 from ultralisk.data.base import DataProvider
 from ultralisk.data.store import DEFAULT_DATA_DIR, LocalStore
 from ultralisk.execution.alpaca import AccountSummary, AlpacaBroker, OrderRecord
 from ultralisk.pipeline.intraday import decide_orders
 from ultralisk.pipeline.state import PipelineState
-from ultralisk.pipeline.strategy import build_premarket_pipeline
+from ultralisk.pipeline.strategy import Strategy, build_premarket_pipeline
 
 DECISION_INTERVAL = timedelta(minutes=5)
 SHARE_DECIMALS = 6  # fractional share precision sent to the broker
@@ -71,6 +73,7 @@ def decision_times(market_open: datetime, market_close: datetime) -> list[dateti
 def run_trading_day(
     provider: LiveDataProvider,
     broker: Broker,
+    strategy: Strategy,
     now: Callable[[], datetime] = lambda: datetime.now(EASTERN),
     sleep_until: Callable[[datetime], None] | None = None,
     dry_run: bool = False,
@@ -85,9 +88,10 @@ def run_trading_day(
     market_open, market_close = hours
     journal = data_dir / "decisions" / f"{today.isoformat()}.jsonl"
 
-    premarket = build_premarket_pipeline(provider).run(PipelineState(as_of=today))
+    premarket = build_premarket_pipeline(provider, strategy).run(PipelineState(as_of=today))
     log.info(
-        "pre-market: %d candidates, %d after screens (excluded %d)",
+        "pre-market (%s): %d candidates, %d after screens (excluded %d)",
+        strategy.name,
         len(premarket.combined_signal) + len(premarket.excluded),
         len(premarket.combined_signal),
         len(premarket.excluded),
@@ -97,7 +101,7 @@ def run_trading_day(
         if at < now() - timedelta(minutes=1):
             continue  # started late (e.g. after a restart): skip decisions already missed
         sleep_until(at)
-        _decide_and_trade(provider, broker, premarket, dry_run, now(), journal)
+        _decide_and_trade(provider, broker, strategy, premarket, dry_run, now(), journal)
 
     sleep_until(market_close)
     if not dry_run:
@@ -139,6 +143,7 @@ def reconcile_fills(orders: list[OrderRecord], journal: Path) -> list[dict[str, 
 def _decide_and_trade(
     provider: LiveDataProvider,
     broker: Broker,
+    strategy: Strategy,
     premarket: PipelineState,
     dry_run: bool,
     at: datetime,
@@ -149,14 +154,14 @@ def _decide_and_trade(
     shares = broker.positions()
     equity = broker.account().equity
     prices = provider.latest_prices(sorted(set(premarket.combined_signal) | set(shares)))
-    record: dict[str, Any] = {"time": at.isoformat(), "equity": equity, "shares": shares, "prices": prices}
+    record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "equity": equity, "shares": shares, "prices": prices}
     unpriced = sorted(sid for sid in shares if sid not in prices)
     if unpriced:
         log.warning("no live price for holdings %s; skipping this decision", unpriced)
         _append(journal, {**record, "skipped": f"no live price for holdings {unpriced}"})
         return
 
-    decision = decide_orders(premarket, prices, shares, equity, premarket.cost_bps)
+    decision = decide_orders(premarket, strategy, prices, shares, equity, premarket.cost_bps)
     record["scores"] = decision.scores
     record["targets"] = {sid: w for sid, w in decision.targets.items() if w > 0}
     record["orders"] = []
@@ -211,6 +216,7 @@ def _keep_awake() -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run one live trading day on Alpaca.")
     parser.add_argument("--dry-run", action="store_true", help="decide and log orders without sending them")
+    parser.add_argument("--strategy", choices=sorted(strategies.STRATEGIES), default=strategies.LIVE_STRATEGY)
     args = parser.parse_args(argv)
 
     log_dir = DEFAULT_DATA_DIR / "logs"
@@ -223,9 +229,9 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
     _keep_awake()
     mode = "paper" if AlpacaCredentials.from_env().paper else "LIVE MONEY"
-    log.info("starting: %s account, %s", mode, "dry run" if args.dry_run else "trading")
+    log.info("starting: %s account, %s, strategy %s", mode, "dry run" if args.dry_run else "trading", args.strategy)
     try:
-        run_trading_day(AlpacaDataProvider.from_env(), AlpacaBroker.from_env(), dry_run=args.dry_run)
+        run_trading_day(AlpacaDataProvider.from_env(), AlpacaBroker.from_env(), strategies.STRATEGIES[args.strategy], dry_run=args.dry_run)
     except Exception:
         log.exception("trading day aborted")
         return 1  # non-zero lets the scheduler restart it; positions are read back from Alpaca

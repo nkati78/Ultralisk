@@ -1,4 +1,4 @@
-﻿"""The unattended live day, run on dummy data with a simulated clock and a fake broker."""
+"""The unattended live day, run on dummy data with a simulated clock and a fake broker."""
 
 import json
 from datetime import date, datetime, time
@@ -10,6 +10,7 @@ from ultralisk.data.alpaca import EASTERN
 from ultralisk.data.dummy import DummyDataProvider
 from ultralisk.execution.alpaca import AccountSummary, OrderRecord
 from ultralisk.live import decision_times, run_trading_day
+from ultralisk.strategies import REBOUND
 
 SLIPPAGE = 0.0001  # the fake broker fills 1 bp worse than the last price
 
@@ -103,7 +104,7 @@ def test_decision_times_stop_five_minutes_before_an_early_close() -> None:
 def test_holiday_does_nothing(tmp_path: Path) -> None:
     broker = FakeBroker()
 
-    run_trading_day(FakeLiveProvider(closed={DAY}), broker, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path)
+    run_trading_day(FakeLiveProvider(closed={DAY}), broker, REBOUND, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path)
 
     assert broker.orders == [] and broker.cancels == 0
     assert not (tmp_path / "decisions").exists()
@@ -113,7 +114,7 @@ def test_a_day_trades_long_only_sells_first_and_exits_names_outside_the_universe
     broker = FakeBroker(cash=5_000.0, shares={"GONE": 100.0})  # $5k held in a name not in the universe
     clock = Clock(_at(8, 45))
 
-    run_trading_day(FakeLiveProvider(), broker, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
+    run_trading_day(FakeLiveProvider(), broker, REBOUND, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
 
     assert broker.orders[0] == ("GONE", -100.0)  # sells come first, and the exit sells exactly the holding
     assert "GONE" not in broker.shares
@@ -126,7 +127,7 @@ def test_a_day_trades_long_only_sells_first_and_exits_names_outside_the_universe
 def test_every_decision_is_journaled_with_its_inputs_and_orders(tmp_path: Path) -> None:
     clock = Clock(_at(8, 45))
 
-    run_trading_day(FakeLiveProvider(), FakeBroker(), now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
+    run_trading_day(FakeLiveProvider(), FakeBroker(), REBOUND, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
 
     records = [json.loads(line) for line in (tmp_path / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
     assert len(records) == len(decision_times(_at(9, 30), _at(16, 0)))
@@ -139,7 +140,7 @@ def test_every_decision_is_journaled_with_its_inputs_and_orders(tmp_path: Path) 
 def test_fills_are_reconciled_against_decision_prices_at_the_close(tmp_path: Path) -> None:
     broker = FakeBroker()
 
-    run_trading_day(FakeLiveProvider(), broker, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path)
+    run_trading_day(FakeLiveProvider(), broker, REBOUND, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path)
 
     fills = json.loads((tmp_path / "fills" / f"{DAY}.json").read_text())
     assert [f["id"] for f in fills] == [r.id for r in broker.records]
@@ -148,11 +149,11 @@ def test_fills_are_reconciled_against_decision_prices_at_the_close(tmp_path: Pat
 
 def test_a_rejected_order_does_not_stop_the_day(tmp_path: Path) -> None:
     first = FakeBroker()
-    run_trading_day(FakeLiveProvider(), first, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path / "1")
+    run_trading_day(FakeLiveProvider(), first, REBOUND, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path / "1")
     rejected = first.orders[0][0]
 
     broker = FakeBroker(reject={rejected})
-    run_trading_day(FakeLiveProvider(), broker, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path / "2")
+    run_trading_day(FakeLiveProvider(), broker, REBOUND, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path / "2")
 
     assert broker.shares and rejected not in broker.shares
     journaled = json.loads((tmp_path / "2" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()[0])
@@ -162,7 +163,7 @@ def test_a_rejected_order_does_not_stop_the_day(tmp_path: Path) -> None:
 def test_a_late_start_skips_missed_decisions(tmp_path: Path) -> None:
     clock = Clock(_at(14, 2))
 
-    run_trading_day(FakeLiveProvider(), FakeBroker(), now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
+    run_trading_day(FakeLiveProvider(), FakeBroker(), REBOUND, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
 
     assert clock.waits[0] == _at(14, 5)
 
@@ -170,7 +171,7 @@ def test_a_late_start_skips_missed_decisions(tmp_path: Path) -> None:
 def test_dry_run_sends_and_cancels_nothing_but_still_journals(tmp_path: Path) -> None:
     broker = FakeBroker()
 
-    run_trading_day(FakeLiveProvider(), broker, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, dry_run=True, data_dir=tmp_path)
+    run_trading_day(FakeLiveProvider(), broker, REBOUND, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, dry_run=True, data_dir=tmp_path)
 
     assert broker.orders == [] and broker.cancels == 0
     assert (tmp_path / "decisions" / f"{DAY}.jsonl").exists()

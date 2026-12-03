@@ -59,6 +59,8 @@ pytest                    # run tests (testpaths = tests/)
 
 ## Conventions
 
+- **Benchmark: the S&P 500, via SPY** (Alpaca has no index data; dividend-adjusted SPY tracks its total return less the 0.09%/yr fee) for every backtest and performance comparison. `run_backtest(benchmark="SPY")` adds `benchmark_return` per day and benchmark total/annual return, Sharpe, excess annual return and information ratio to the summary; the CLI always passes it. The history download caches SPY daily bars (`BENCHMARK`).
+
 - `src/` layout; import as `ultralisk.<module>`.
 - Events are immutable — create new events, never mutate.
 - Handlers return `list[Event]` (empty list for no-op) rather than pushing to the queue directly.

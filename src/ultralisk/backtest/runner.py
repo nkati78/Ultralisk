@@ -28,6 +28,7 @@ class DailyRecord:
     gross_exposure: float
     net_exposure: float
     fills: int
+    benchmark_return: float | None = None
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ def run_backtest(
     min_trade_usd: float = MIN_TRADE_USD,
     cost_bps: float | None = None,  # None: half each name's quoted spread; a number: flat cost (0 = gross)
     initial_cash: float = 10_000.0,
+    benchmark: str | None = None,  # e.g. "SPY": its daily close-to-close return, compared in the summary
 ) -> BacktestResult:
     """For each trading day: the pre-market run, then the live decision schedule. Each decision
     uses the last trade before its time; its orders fill at the first trade after it, paying the
@@ -86,10 +88,15 @@ def run_backtest(
             gross_exposure=sum(abs(w) for w in weights),
             net_exposure=sum(weights),
             fills=fills,
+            benchmark_return=_daily_return(provider.prices([benchmark], day, 2)[benchmark]) if benchmark else None,
         ))
         nav = new_nav
 
     return BacktestResult(daily=daily, summary=_summarize(daily, initial_cash))
+
+
+def _daily_return(closes: list[float]) -> float:
+    return closes[-1] / closes[-2] - 1 if len(closes) == 2 else 0.0
 
 
 def _summarize(daily: list[DailyRecord], initial_cash: float) -> dict[str, float]:
@@ -100,7 +107,7 @@ def _summarize(daily: list[DailyRecord], initial_cash: float) -> dict[str, float
     for d in daily:
         peak = max(peak, d.nav)
         max_drawdown = min(max_drawdown, d.nav / peak - 1)
-    return {
+    summary = {
         "total_return": daily[-1].nav / initial_cash - 1,
         "annual_return": annual_return,
         "annual_vol": annual_vol,
@@ -108,3 +115,16 @@ def _summarize(daily: list[DailyRecord], initial_cash: float) -> dict[str, float
         "max_drawdown": max_drawdown,
         "avg_daily_turnover": mean(d.turnover for d in daily),
     }
+    if all(d.benchmark_return is not None for d in daily):
+        bench = [d.benchmark_return or 0.0 for d in daily]
+        excess = [r - b for r, b in zip(rets, bench)]
+        bench_vol = stdev(bench) * math.sqrt(TRADING_DAYS_PER_YEAR)
+        tracking_error = stdev(excess) * math.sqrt(TRADING_DAYS_PER_YEAR)
+        summary |= {
+            "benchmark_total_return": math.prod(1 + b for b in bench) - 1,
+            "benchmark_annual_return": mean(bench) * TRADING_DAYS_PER_YEAR,
+            "benchmark_sharpe": mean(bench) * TRADING_DAYS_PER_YEAR / bench_vol if bench_vol else 0.0,
+            "excess_annual_return": mean(excess) * TRADING_DAYS_PER_YEAR,
+            "information_ratio": mean(excess) * TRADING_DAYS_PER_YEAR / tracking_error if tracking_error else 0.0,
+        }
+    return summary

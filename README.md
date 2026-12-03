@@ -54,6 +54,9 @@ Research periods are fixed in `src/ultralisk/backtest/periods.py`: tune on in-sa
 2024) only, check on validation (2025), open the holdout (Jan – Sep 2026) once. Measure a signal's
 predictive power with `python scripts/measure_ic.py in_sample`.
 
+Results are always compared with the S&P 500 (SPY, dividend-adjusted): the summary shows the
+benchmark's return and Sharpe, the strategy's excess return and its information ratio.
+
 Each decision uses the last trade before its time and fills at the first trade after it, paying
 half the stock's average quoted spread. `DummyDataProvider` (synthetic data) is only a fixture
 for the unit tests.

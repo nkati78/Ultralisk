@@ -8,7 +8,7 @@ import argparse
 from datetime import date
 
 from ultralisk.backtest.runner import DECISION_INTERVAL_MINUTES, run_backtest
-from ultralisk.data.alpaca_history import AlpacaHistoryProvider
+from ultralisk.data.alpaca_history import BENCHMARK, AlpacaHistoryProvider
 
 
 def main() -> None:
@@ -28,7 +28,7 @@ def main() -> None:
         return
     if args.interval % 5:
         parser.error("--interval must be a multiple of 5 (the cached bars are 5 minutes)")
-    result = run_backtest(provider, args.start, args.end, args.interval, cost_bps=args.cost_bps, initial_cash=args.cash)
+    result = run_backtest(provider, args.start, args.end, args.interval, cost_bps=args.cost_bps, initial_cash=args.cash, benchmark=BENCHMARK)
     for key, value in result.summary.items():
         print(f"{key:20} {value:10.4f}")
 

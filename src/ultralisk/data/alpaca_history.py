@@ -33,6 +33,7 @@ SPREAD_TIMES = (time(9, 45), time(12, 45), time(15, 45))
 SPREAD_KIND = "spreads_history"
 CALENDAR_START = date(2015, 1, 1)
 SYMBOLS_PER_REQUEST = 200
+BENCHMARK = "SPY"  # S&P 500; dividend-adjusted bars track its total return less the 0.09%/yr fund fee
 RATE_LIMIT_RETRIES = 10
 RATE_LIMIT_WAIT_SECONDS = 60  # Alpaca's limit is per minute
 
@@ -195,7 +196,7 @@ class AlpacaHistoryProvider:
         # LOOKBACK_DAYS * 2 + 14 calendar days (see _daily_window).
         first_close = self.previous_trading_day(days[0])
         history_days = self.trading_days(first_close - timedelta(days=LOOKBACK_DAYS * 2 + 14), end)
-        self._download_daily(symbols, history_days)
+        self._download_daily([*symbols, BENCHMARK], history_days)
 
         bar_days = [d for d in days if not (self._cache / "bars5" / f"{d.isoformat()}.json.gz").exists()]
         self._log(f"5-minute bars: {len(bar_days)} days to download")
@@ -208,7 +209,8 @@ class AlpacaHistoryProvider:
 
     def _download_daily(self, symbols: list[str], days: list[date]) -> None:
         missing = [d for d in days if not (self._cache / "daily" / f"{d.isoformat()}.json.gz").exists()]
-        if not missing:
+        last = _load(self._cache / "daily" / f"{days[-1].isoformat()}.json.gz")
+        if not missing and last is not None and BENCHMARK in last:  # caches from before the benchmark lack it
             return
         from alpaca.data.enums import Adjustment, DataFeed
         from alpaca.data.requests import StockBarsRequest

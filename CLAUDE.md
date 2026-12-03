@@ -40,6 +40,7 @@ pytest                    # run tests (testpaths = tests/)
 - `data/holdings.py` — index membership from SPY (S&P 500) and QQQ (Nasdaq-100) holdings files; QQQ ADRs excluded. Snapshotted daily, so point-in-time only from the first saved day.
 - `data/store.py` — `LocalStore`: JSON per (kind, date) under `var/` (gitignored; `ULTRALISK_DATA_DIR` overrides) for data we can't re-download: holdings snapshots, sampled spreads.
 - `execution/alpaca.py` — `AlpacaBroker`: account, positions, day market orders (fractional ok), cancel all. Refuses sells beyond the holding (a margin account would otherwise go short).
+- Broker plan: Alpaca for research and paper trading; TradeStation is the likely real-money broker (not built). Switching needs a TradeStation `Broker` adapter (OAuth refresh tokens), whole-share order rounding (no fractional shares) backtested first, and confirming API real-time data entitlement and the reported $10k API minimum. IBKR was ruled out: $1 minimum per order.
 - Credentials: `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`, `ALPACA_PAPER_TRADE` (default true) — same names as Alpaca's MCP server. Never commit keys.
 - `.mcp.json` — Alpaca MCP server for Claude: paper only, toolsets `account,assets,stock-data,news` (no `trading`, so it can't place orders). Trading decisions stay in tested code.
 

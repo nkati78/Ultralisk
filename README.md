@@ -13,9 +13,9 @@ See [docs/VISION.md](docs/VISION.md) for the target design.
 **Pre-market** prepares everything that changes slowly, using closes through the previous trading day:
 
 ```
-universe -> symbology -> market_data -> screen -> â”¬ cost_model
-                                                  â”œ risk_model
-                                                  â”” data_lake -> signal_lake
+universe -> symbology -> market_data -> screen -> ┬ cost_model
+                                                  ├ risk_model
+                                                  └ data_lake -> signal_lake
          -> combined_signal -> audit
 ```
 
@@ -24,7 +24,7 @@ universe -> symbology -> market_data -> screen -> â”¬ cost_model
 | `universe` | Candidates: point-in-time members of the S&P 500 (SPX) or Nasdaq-100 (NDX, tracked by QQQ), including later-removed names |
 | `symbology` | Maps vendor tickers to permanent security IDs |
 | `market_data` | Daily close and volume history per security |
-| `screen` | `rebound`'s screens: keeps common stock with â‰¥60 days of history, price â‰¥ $5, 20-day avg dollar volume â‰¥ $50M, 20-day avg bid-ask spread â‰¤ 5 bps, market cap â‰¥ $1B |
+| `screen` | `rebound`'s screens: keeps common stock with ≥60 days of history, price ≥ $5, 20-day avg dollar volume ≥ $50M, 20-day avg bid-ask spread ≤ 5 bps, market cap ≥ $1B |
 | `risk_model` | Per-security volatility |
 | `data_lake` / `signal_lake` | Returns, then the strategy's signals (`rebound`: 5-day reversal; 20-day momentum was dropped after measuring it) |
 | `cost_model` | Expected cost per trade: half the 20-day average quoted spread |
@@ -34,8 +34,8 @@ universe -> symbology -> market_data -> screen -> â”¬ cost_model
 **Intraday**, at each decision time (every 5 minutes live; any multiple of 5 in a backtest):
 
 1. Recompute signals with the live price as today's provisional close.
-2. Target weights (long-only): convert scores to expected returns (IC Ã— volatility Ã— score), then per security maximize expected return âˆ’ Î»Â·risk âˆ’ trading cost, with at most 10 names, 15% per name, and 97% invested (3% cash buffer). Costs make holdings sticky: positions only move when the expected gain beats the cost.
-3. Compare against current weights (shares Ã— live price), and send orders for trades of at least $100.
+2. Target weights (long-only): convert scores to expected returns (IC × volatility × score), then per security maximize expected return − λ·risk − trading cost, with at most 10 names, 15% per name, and 97% invested (3% cash buffer). Costs make holdings sticky: positions only move when the expected gain beats the cost.
+3. Compare against current weights (shares × live price), and send orders for trades of at least $100.
 
 Sizing assumes a ~$10k margin account: no leverage, sale proceeds reusable immediately, no new orders below the $2,000 margin minimum.
 
@@ -53,8 +53,8 @@ python -m ultralisk.backtest run --start 2021-12-01 --end 2024-12-31 --strategy 
 python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
 ```
 
-Research periods are fixed in `src/ultralisk/backtest/periods.py`: tune on in-sample (Dec 2021 â€“
-2024) only, check on validation (2025), open the holdout (Jan â€“ Sep 2026) once. Measure a signal's
+Research periods are fixed in `src/ultralisk/backtest/periods.py`: tune on in-sample (Apr 2016 –
+2024) only, check on validation (2025), open the holdout (Jan – Sep 2026) once. Measure a signal's
 predictive power with `python scripts/measure_ic.py in_sample --strategy rebound`.
 
 Every backtest run and IC measurement is appended to `research/trials.jsonl` (the strategy and its

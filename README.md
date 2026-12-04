@@ -48,7 +48,7 @@ Download once into a local cache (about 250 KB and 19 seconds per trading day at
 resumable), then run as often as you like:
 
 ```
-python -m ultralisk.backtest download --start 2021-12-01 --end 2026-12-01 --workers 8
+python -m ultralisk.backtest download --start 2016-04-01 --end 2026-12-01 --workers 4
 python -m ultralisk.backtest run --start 2021-12-01 --end 2024-12-31 --strategy rebound --interval 60 --cash 10000
 python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
 ```
@@ -65,6 +65,10 @@ holdout have been looked at.
 
 Results are always compared with the S&P 500 (SPY, dividend-adjusted): the summary shows the
 benchmark's return and Sharpe, the strategy's excess return and its information ratio.
+
+Known data gap: about 20 index members are renamed or reused tickers whose Alpaca history sits
+under another symbol (e.g. Fiserv as FISV, not FI), so they are missing from the universe for some
+or all of the period; see "Known gaps" in CLAUDE.md for the list.
 
 Each decision uses the last trade before its time and fills at the first trade after it, paying
 half the stock's average quoted spread. `DummyDataProvider` (synthetic data) is only a fixture

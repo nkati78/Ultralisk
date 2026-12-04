@@ -32,8 +32,8 @@ def strategy_parameters(strategy: Strategy) -> dict[str, Any]:
 
 
 def record_trial(
-    kind: str,  # "backtest" or "ic"
-    strategy: Strategy,
+    kind: str,  # "backtest", "ic", or "study" (a signal measured before it is a Strategy)
+    strategy: Strategy | str,  # a study names itself; its parameters go in settings
     start: date,
     end: date,
     settings: dict[str, Any],
@@ -44,12 +44,12 @@ def record_trial(
     entry = {
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
         "kind": kind,
-        "strategy": strategy.name,
+        "strategy": strategy if isinstance(strategy, str) else strategy.name,
         "start": start.isoformat(),
         "end": end.isoformat(),
         "periods": periods.touched(start, end),
         "commit": _git_commit(),
-        "parameters": strategy_parameters(strategy),
+        "parameters": {} if isinstance(strategy, str) else strategy_parameters(strategy),
         "settings": settings,
         "results": results,
     }

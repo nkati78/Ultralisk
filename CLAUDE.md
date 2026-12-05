@@ -96,6 +96,8 @@ Before every commit, check all three and update whichever the change makes stale
 2. **README.md** — for developers: what the system does, how to install, run, backtest, and connect Alpaca.
 3. **Ultralisk Model doc** — for the user: the strategy, decisions, and tactics. "Ultralisk Model" (https://claude.ai/artifact/HXJ3BiEb3J4XtdTt38TtnU), edited via the Claude Docs connector: project `85cd0810-0ec3-48bb-a0de-d5db44c118f9`, prose node `d122764a-ffa5`.
 
+The doc's second tab, **Research log** (file `f4825916-bd55`, prose node `55691674-6edb`), lists every trial in run order, failures included: number (as in `research/trials.jsonl`), date, test, period, hypothesis, result, verdict; plus a "Declared, waiting for data" table of hypotheses written down but not yet run. Add a row with every logged trial, in the same task.
+
 Model doc scope: universe and screens, signals, sizing and parameters, costs, account and broker rules, how a live day runs, data choices, results, open items, and the reasoning behind each decision. Keep implementation details out of it (file and class names, env vars, ids, code structure) — those belong in CLAUDE.md or the README. Read the doc before editing (it may have been edited by hand), change only what is affected, add sections for new decisions, and tick or remove "Not built yet" items as they ship.
 
 ## Git workflow

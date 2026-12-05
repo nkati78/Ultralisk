@@ -34,6 +34,7 @@ from ultralisk.pipeline.strategy import ADV_DAYS, LOOKBACK_DAYS
 
 BAR_MINUTES = 5
 MINUTE_BARS_DIR = "bars1"
+MINUTE_ETFS = ("SPY", "QQQ")  # index ETFs in the 1-minute bars: market reference and single-asset research
 # 3 of the live sample times, so backtest costs are defined like live costs at a quarter of the download.
 SPREAD_TIMES = (time(9, 45), time(12, 45), time(15, 45))
 SPREAD_KIND = "spreads_history"
@@ -229,7 +230,8 @@ class AlpacaHistoryProvider:
 
     def download_minute_bars(self, start: date, end: date, workers: int = 4) -> None:
         """Fill history/bars1 with 1-minute bars from `start` to `end`, for the same symbols per day
-        as the 5-minute bars (that day's and the previous day's members) plus the benchmark.
+        as the 5-minute bars (that day's and the previous day's members) plus MINUTE_ETFS, then sample
+        the ETFs' spreads (members' spreads come from `download`) into the spread history.
         Independent of `download`; resumable: days already cached are skipped."""
         days = self.trading_days(start, end)
         before = self.trading_days(days[0] - timedelta(days=10), days[-1])
@@ -238,8 +240,11 @@ class AlpacaHistoryProvider:
         todo = [d for d in days if not (self._cache / MINUTE_BARS_DIR / f"{d.isoformat()}.json.gz").exists()]
         self._log(f"1-minute bars: {len(todo)} of {len(days)} days to download")
         self._parallel(
-            todo, lambda d: self._download_minute_bars(sorted(members[d] | members[previous[d]] | {BENCHMARK}), d), "1-minute bars", workers
+            todo, lambda d: self._download_minute_bars(sorted(members[d] | members[previous[d]] | set(MINUTE_ETFS)), d), "1-minute bars", workers
         )
+        etf_days = [d for d in days if set(MINUTE_ETFS) - set(self._spreads.load(SPREAD_KIND, d) or {})]
+        self._log(f"ETF spreads: {len(etf_days)} days to sample")
+        self._parallel(etf_days, lambda d: self.spreads(list(MINUTE_ETFS), d, 1), "ETF spreads", workers)
 
     def _download_minute_bars(self, symbols: list[str], day: date) -> None:
         """One day of 1-minute bars: per symbol, one [open, high, low, close, volume] per minute of

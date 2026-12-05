@@ -93,8 +93,8 @@ def _close(sym: str, i: int) -> float:
 
 
 class FakeData:
-    """Daily bars: AAA at 100 + day number, others a random walk. 5-minute bars: open = close - 0.01 = 100 + bar number.
-    Quotes: 2 bps wide."""
+    """Daily bars: AAA at 100 + day number, others a random walk. 5-minute bars: open = close - 0.01, rising
+    by 1 a bar to the day's close. 1-minute bars: open = close - 0.01 = 100 + minute number. Quotes: 2 bps wide."""
 
     def __init__(self) -> None:
         self.quote_requests = 0
@@ -110,9 +110,11 @@ class FakeData:
             else:
                 step = request.timeframe.amount
                 start = request.start if request.start.tzinfo else request.start.replace(tzinfo=UTC)  # the SDK sends UTC
+                n = 390 // step
+                base = _close(sym, DAYS.index(start.astimezone(EASTERN).date())) - (n - 1) if step == 5 else 100.0
                 data[sym] = [
-                    SimpleNamespace(timestamp=start + timedelta(minutes=step * k), open=100.0 + k - 0.01, high=100.0 + k + 0.02,
-                                    low=100.0 + k - 0.02, close=100.0 + k, volume=1000.0)
+                    SimpleNamespace(timestamp=start + timedelta(minutes=step * k), open=base + k - 0.01, high=base + k + 0.02,
+                                    low=base + k - 0.02, close=base + k, volume=1000.0)
                     for k in range(390 // step) if not (sym == "BBB" and k < 60 // step)  # BBB doesn't trade until 10:30
                 ]
         return SimpleNamespace(data=data)
@@ -180,9 +182,51 @@ def test_decisions_use_the_last_trade_before_and_fill_at_the_first_trade_after(t
     points = provider.decision_prices(["AAA", "BBB"], DAYS[40], 60)
 
     assert points[0].at == datetime.combine(DAYS[40], time(10, 30), EASTERN)
-    assert points[0].decide == {"AAA": 111.0}  # close of the 10:25 bar; BBB has no trade yet
-    assert points[0].fill == pytest.approx({"AAA": 111.99, "BBB": 111.99})  # open of the 10:30 bar
+    base = 140.0 - 77  # AAA's 5-minute bars rise by 1 a bar to its daily close, 140
+    assert points[0].decide == {"AAA": base + 11}  # close of the 10:25 bar; BBB has no trade yet
+    assert points[0].fill["AAA"] == pytest.approx(base + 11.99)  # open of the 10:30 bar
+    assert "BBB" in points[0].fill
     assert points[-1].at == datetime.combine(DAYS[40], time(15, 30), EASTERN)
+
+
+def test_a_price_break_restarts_history_and_leaves_the_break_day_unpriced(tmp_path: Path) -> None:
+    history = IndexHistory({"SPX": ["AAA", "BBB", "CCC"], "NDX": []}, DAYS[-1], [])
+    provider = AlpacaHistoryProvider(FakeTrading(), FakeData(), history, tmp_path, log=lambda _: None, price_breaks={"AAA": [DAYS[40]]})
+    provider.download(DAYS[30], DAYS[-1], workers=1)
+
+    assert provider.prices(["AAA"], DAYS[39], 5)["AAA"] == [135.0, 136.0, 137.0, 138.0, 139.0]  # before: untouched
+    assert provider.prices(["AAA"], DAYS[41], 5)["AAA"] == [140.0, 141.0]  # after: starts at the break
+    assert "AAA" not in provider.decision_prices(["AAA", "BBB"], DAYS[40], 60)[0].decide  # sold at the last close
+    assert "AAA" in provider.decision_prices(["AAA", "BBB"], DAYS[41], 60)[0].decide
+
+
+def test_a_daily_close_far_from_the_last_5_minute_close_is_replaced_by_it(tmp_path: Path) -> None:
+    provider = _provider(tmp_path, FakeData())
+    provider.download(DAYS[40], DAYS[41], workers=1)
+    path = tmp_path / "history" / "daily" / f"{DAYS[41].isoformat()}.json.gz"
+    with gzip.open(path, "rt") as f:
+        daily = json.load(f)
+    daily["AAA"][0] = 150.0  # a bad print: the intraday bars end at 141
+    with gzip.open(path, "wt") as f:
+        json.dump(daily, f)
+
+    assert AlpacaHistoryProvider(FakeTrading(), FakeData(), IndexHistory({"SPX": ["AAA"], "NDX": []}, DAYS[-1], []), tmp_path,
+                                 log=lambda _: None).prices(["AAA"], DAYS[41], 2)["AAA"] == [140.0, 141.0]
+
+
+def test_a_stock_missing_most_of_its_bars_is_not_priced_intraday(tmp_path: Path) -> None:
+    provider = _provider(tmp_path, FakeData())
+    provider.download(DAYS[40], DAYS[40], workers=1)
+    path = tmp_path / "history" / "bars5" / f"{DAYS[40].isoformat()}.json.gz"
+    with gzip.open(path, "rt") as f:
+        bars = json.load(f)
+    bars["AAA"] = [bars["AAA"][0]] + [None] * 77  # a vendor gap: one bar all day
+    with gzip.open(path, "wt") as f:
+        json.dump(bars, f)
+
+    point = provider.decision_prices(["AAA", "CCC"], DAYS[40], 60)[0]
+
+    assert "AAA" not in point.decide and "CCC" in point.decide
 
 
 def test_backtest_runs_on_the_history_cache(tmp_path: Path) -> None:

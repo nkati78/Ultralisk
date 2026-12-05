@@ -6,7 +6,9 @@ from datetime import date
 
 import numpy as np
 
-from ultralisk.data.alpaca_history import MINUTE_BARS_DIR, SPREAD_KIND, AlpacaHistoryProvider, _load
+from ultralisk.data.alpaca_history import (
+    MIN_BAR_COVERAGE, MINUTE_BARS_DIR, SPREAD_KIND, AlpacaHistoryProvider, _load, load_price_breaks, repair_closes,
+)
 
 MIN_PRICE, MIN_ADV, MAX_SPREAD = 5.0, 50_000_000.0, 5.0  # Rebound's screens
 DEFAULT_SPREAD_BPS = 5.0
@@ -16,14 +18,26 @@ warnings.filterwarnings("ignore", "Mean of empty slice")  # stocks with no volum
 
 @dataclass
 class Daily:
-    """Daily cache as (days, symbols) matrices: adjusted closes, volumes, sampled spreads (bps)."""
+    """Daily cache as (days, columns) matrices: adjusted closes, volumes, sampled spreads (bps).
+
+    A column is one security. A symbol with price breaks (price_breaks.csv) gets one column per
+    segment: the history before a break moves to a column named "<symbol><<break date>", so no
+    return crosses the break, a holding's column simply ends (sold at its last close, like a
+    delisting) and the symbol's own column restarts at the break. `ticker[j]` is the symbol that
+    column trades under; `on(symbol, t)` is the column a symbol means on day t."""
 
     days: list[date]
-    symbols: list[str]
+    symbols: list[str]  # column names
+    ticker: list[str]
     col: dict[str, int]
     C: np.ndarray
     V: np.ndarray
     S: np.ndarray
+    breaks: dict[str, list[date]]
+
+    def on(self, symbol: str, t: int) -> int | None:
+        later = [b for b in self.breaks.get(symbol, []) if b > self.days[t]]
+        return self.col.get(f"{symbol}<{later[0].isoformat()}" if later else symbol)
 
     def screened(self, provider: AlpacaHistoryProvider, t: int) -> tuple[np.ndarray, np.ndarray]:
         """SPX/NDX members on day t passing the price, 20-day ADV and 20-day spread screens, and
@@ -33,7 +47,7 @@ class Daily:
             spread = np.nanmean(self.S[t - 19:t + 1], axis=0)
         members = {s for ix in ("SPX", "NDX") for s in provider.index_constituents(ix, self.days[t])}
         mask = np.zeros(len(self.symbols), dtype=bool)
-        mask[[self.col[s] for s in members if s in self.col]] = True
+        mask[[j for s in members if (j := self.on(s, t)) is not None]] = True
         with np.errstate(invalid="ignore"):
             mask &= (self.C[t] >= MIN_PRICE) & (adv >= MIN_ADV) & (spread <= MAX_SPREAD)
         return mask, spread
@@ -41,7 +55,8 @@ class Daily:
 
 def load_daily(provider: AlpacaHistoryProvider, end: date) -> Daily:
     all_days = provider.trading_days(date(2015, 1, 1), end)
-    daily = {d: b for d in all_days if (b := _load(provider._cache / "daily" / f"{d.isoformat()}.json.gz"))}
+    daily = {d: repair_closes(b, _load(provider._cache / "bars5" / f"{d.isoformat()}.json.gz"))
+             for d in all_days if (b := _load(provider._cache / "daily" / f"{d.isoformat()}.json.gz"))}
     days = sorted(daily)
     symbols = sorted({s for b in daily.values() for s in b})
     col = {s: i for i, s in enumerate(symbols)}
@@ -54,7 +69,27 @@ def load_daily(provider: AlpacaHistoryProvider, end: date) -> Daily:
         for s, x in (provider._spreads.load(SPREAD_KIND, d) or {}).items():
             if x is not None and s in col:
                 S[i, col[s]] = x
-    return Daily(days, symbols, col, C, V, S)
+    breaks = {s: b for s, b in load_price_breaks().items() if s in col}
+    ticker = list(symbols)
+    extra = []
+    for s, bs in breaks.items():
+        start = 0
+        for b in bs:
+            end = next((i for i, d in enumerate(days) if d >= b), len(days))
+            extra.append((f"{s}<{b.isoformat()}", s, start, end))
+            start = end
+    if extra:
+        k = len(symbols)
+        C, V, S = (np.hstack([M, np.full((len(days), len(extra)), np.nan)]) for M in (C, V, S))
+        for n, (name, s, a, b) in enumerate(extra):
+            j, src = k + n, col[s]
+            for M in (C, V, S):
+                M[a:b, j] = M[a:b, src]
+                M[a:b, src] = np.nan
+            symbols.append(name)
+            ticker.append(s)
+            col[name] = j
+    return Daily(days, symbols, ticker, col, C, V, S, breaks)
 
 
 def provisional(provider: AlpacaHistoryProvider, data: Daily, t: int, columns: set[int]) -> np.ndarray:
@@ -63,8 +98,8 @@ def provisional(provider: AlpacaHistoryProvider, data: Daily, t: int, columns: s
     bars = _load(provider._cache / "bars5" / f"{data.days[t].isoformat()}.json.gz") or {}
     p = np.full(len(data.symbols), np.nan)
     for j in columns:
-        row = bars.get(data.symbols[j])
-        if not row or np.isnan(data.C[t, j]):
+        row = bars.get(data.ticker[j])
+        if not row or np.isnan(data.C[t, j]) or sum(b is not None for b in row) < MIN_BAR_COVERAGE * len(row):
             continue
         decide = next((b[1] for b in reversed(row[:len(row) - 1]) if b), None)
         last = next((b[1] for b in reversed(row) if b), None)

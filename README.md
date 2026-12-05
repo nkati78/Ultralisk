@@ -69,7 +69,11 @@ benchmark's return and Sharpe, the strategy's excess return and its information 
 
 Known data gap: about 20 index members are renamed or reused tickers whose Alpaca history sits
 under another symbol (e.g. Fiserv as FISV, not FI), so they are missing from the universe for some
-or all of the period; see "Known gaps" in CLAUDE.md for the list.
+or all of the period; see "Known gaps" in CLAUDE.md for the list. Prices were audited against Yahoo
+(`python scripts/audit_prices.py`): daily closes that disagree with the intraday bars are repaired on
+read, and days whose return isn't real (unadjusted spin-offs, share-class changes, reused tickers) are
+listed in `src/ultralisk/data/price_breaks.csv`; the backtest treats the stock as a new security from
+such a day.
 
 Each decision uses the last trade before its time and fills at the first trade after it, paying
 half the stock's average quoted spread. `DummyDataProvider` (synthetic data) is only a fixture

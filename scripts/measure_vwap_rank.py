@@ -60,11 +60,12 @@ def main() -> None:
         if bars is None:
             continue
         screened, spread = data.screened(provider, t - 1)
-        syms = [data.symbols[j] for j in np.flatnonzero(screened) if bars.get(data.symbols[j])]
+        cols = [j for j in np.flatnonzero(screened) if bars.get(data.ticker[j])]
+        syms = [data.ticker[j] for j in cols]
         if len(syms) < 50:
             continue
         n = max(len(bars[s]) for s in syms)
-        cost = np.array([spread[data.col[s]] for s in syms])
+        cost = np.array([spread[j] for j in cols])
         O = np.full((len(syms), n), np.nan)
         H, L, Cl, V = O.copy(), O.copy(), O.copy(), np.zeros((len(syms), n))
         for a, s in enumerate(syms):

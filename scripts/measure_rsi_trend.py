@@ -26,7 +26,8 @@ daily series), as the live engine would just before the close; trades fill at th
 the account's value at the time; when more qualify than slots are free, lowest RSI first (lowest RSI of the
 last 10 days for rsi_dip_ema_turn); unused
 slots sit in cash (no interest). Exits are checked before entries each day; a sold name can be
-bought again the next day. A holding with no close (delisted) is sold at its last close. Cost: half
+bought again the next day. A holding with no close (delisted, or a price break in price_breaks.csv:
+the stock is a new security from that day) is sold at its last close. Cost: half
 the 20-day average spread on each buy and sell (5 bps if unknown). Positions still open at the end
 are valued at the last close. Starts with $10k.
 
@@ -37,19 +38,21 @@ research trial log as one "study" holding all three variants.
 """
 
 import argparse
-import warnings
 import math
+import sys
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from pathlib import Path
 from statistics import mean, stdev
 
 import numpy as np
 
-from ultralisk.backtest import periods, trials
-from ultralisk.data.alpaca_history import BENCHMARK, SPREAD_KIND, AlpacaHistoryProvider, _load
+sys.path.insert(0, str(Path(__file__).parent))
+from study_data import MAX_SPREAD, MIN_ADV, MIN_PRICE, load_daily, provisional  # noqa: E402
 
-MIN_PRICE, MIN_ADV, MAX_SPREAD = 5.0, 50_000_000.0, 5.0
+from ultralisk.backtest import periods, trials  # noqa: E402
+from ultralisk.data.alpaca_history import BENCHMARK, AlpacaHistoryProvider  # noqa: E402
+
 RSI_DAYS, BUY_BELOW, SELL_ABOVE = 14, 30.0, 70.0
 MAX_HOLD_DAYS = 60
 SLOTS = 10
@@ -97,25 +100,11 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("period", nargs="?", default="in_sample", choices=["in_sample", "validation", "holdout"])
     args = parser.parse_args()
-    warnings.filterwarnings("ignore", "Mean of empty slice")  # stocks with no volume or spread data in a window
     start, end = getattr(periods, args.period.upper())
 
     provider = AlpacaHistoryProvider.from_env()
-    all_days = provider.trading_days(date(2015, 1, 1), end)
-    daily = {d: b for d in all_days if (b := _load(provider._cache / "daily" / f"{d.isoformat()}.json.gz"))}
-    days = sorted(daily)
-    symbols = sorted({s for b in daily.values() for s in b})
-    col = {s: i for i, s in enumerate(symbols)}
-    C = np.full((len(days), len(symbols)), np.nan)
-    V = np.full((len(days), len(symbols)), np.nan)
-    for i, d in enumerate(days):
-        for s, (c, v) in daily[d].items():
-            C[i, col[s]], V[i, col[s]] = c, v
-    S = np.full((len(days), len(symbols)), np.nan)  # daily average spread, bps
-    for i, d in enumerate(days):
-        for s, x in (provider._spreads.load(SPREAD_KIND, d) or {}).items():
-            if x is not None and s in col:
-                S[i, col[s]] = x
+    data = load_daily(provider, end)  # one column per security: price breaks split a symbol's history
+    days, symbols, col, C = data.days, data.symbols, data.col, data.C
     spy = C[:, col[BENCHMARK]]
 
     run_days = [i for i, d in enumerate(days) if start <= d <= end and i >= WINDOW]
@@ -124,28 +113,10 @@ def main() -> None:
     state = {v: {"cash": INITIAL_CASH, "held": {}, "nav": [], "invested": [], "trades": []} for v in VARIANTS}
     for n, t in enumerate(run_days):
         d = days[t]
-        with np.errstate(invalid="ignore", divide="ignore"):
-            adv = np.nanmean(C[t - 19:t + 1] * V[t - 19:t + 1], axis=0)
-            spread = np.nanmean(S[t - 19:t + 1], axis=0)
-        members = {s for ix in ("SPX", "NDX") for s in provider.index_constituents(ix, d)}
-        universe = np.zeros(len(symbols), dtype=bool)
-        universe[[col[s] for s in members if s in col]] = True
-        with np.errstate(invalid="ignore"):
-            universe &= (C[t] >= MIN_PRICE) & (adv >= MIN_ADV) & (spread <= MAX_SPREAD)
-
+        universe, spread = data.screened(provider, t)
         # Provisional close: the 15:55 price, scaled onto the daily (adjusted) series.
-        bars = _load(provider._cache / "bars5" / f"{d.isoformat()}.json.gz") or {}
         held_any = {s for v in VARIANTS for s in state[v]["held"]}
-        need = set(np.flatnonzero(universe)) | {col[s] for s in held_any}
-        p = np.full(len(symbols), np.nan)
-        for j in need:
-            row = bars.get(symbols[j])
-            if not row or np.isnan(C[t, j]):
-                continue
-            decide = next((b[1] for b in reversed(row[:len(row) - 1]) if b), None)
-            last = next((b[1] for b in reversed(row) if b), None)
-            if decide and last:
-                p[j] = C[t, j] * decide / last
+        p = provisional(provider, data, t, set(np.flatnonzero(universe)) | {col[s] for s in held_any})
         hist = np.vstack([C[t - WINDOW:t], p])
         full = ~np.isnan(hist).any(axis=0)
         idx = np.flatnonzero(full)

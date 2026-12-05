@@ -21,7 +21,8 @@ what the pullback rule adds.
 
 Each buy uses 10% of the account's value at the time (holdings are not rebalanced while on the
 list); unused money sits in cash (no interest). RSI(2) uses closes through the previous day plus
-the 15:55 price; trades fill at the close (market-on-close). A holding with no close (delisted)
+the 15:55 price; trades fill at the close (market-on-close). A holding with no close (delisted, or a price break
+in price_breaks.csv: a new security from that day)
 is sold at its last close. Cost: half the 20-day average spread per side (5 bps if unknown).
 Starts with $10k; compared with SPY. Logged as one "study" holding both variants.
 """

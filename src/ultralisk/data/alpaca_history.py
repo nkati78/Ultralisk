@@ -16,6 +16,7 @@ research on faster effects; nothing else reads them:
     python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01
 """
 
+import csv
 import gzip
 import json
 import time as time_module
@@ -23,6 +24,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +45,41 @@ SYMBOLS_PER_REQUEST = 200
 BENCHMARK = "SPY"  # S&P 500; dividend-adjusted bars track its total return less the 0.09%/yr fund fee
 RATE_LIMIT_RETRIES = 10
 RATE_LIMIT_WAIT_SECONDS = 60  # Alpaca's limit is per minute
+PRICE_BREAKS_FILE = "price_breaks.csv"
+# A stock with fewer of its 5-minute bars than this on a day is not priced intraday that day: liquid
+# names trade every 5 minutes, so a near-empty row is a gap in the vendor's data (2021-10-25).
+MIN_BAR_COVERAGE = 0.5
+# Alpaca's daily close is sometimes wrong while its 5-minute bars agree with an independent source
+# (about 250 symbol-days, mostly March 2020; scripts/audit_prices.py): beyond this gap, the last
+# 5-minute close replaces the daily close.
+CLOSE_REPAIR_THRESHOLD = 0.01
+
+
+def repair_closes(daily: dict[str, list[float]], bars5: dict[str, list] | None) -> dict[str, list[float]]:
+    """One day's [close, volume] per symbol, with each close that differs from the last 5-minute close
+    by more than CLOSE_REPAIR_THRESHOLD replaced by it (only where the stock traded most of the day)."""
+    if not bars5:
+        return daily
+    out = dict(daily)
+    for sid, (close, volume) in daily.items():
+        row = bars5.get(sid)
+        if not row or sum(b is not None for b in row) < MIN_BAR_COVERAGE * len(row):
+            continue
+        last = next(b[1] for b in reversed(row) if b)
+        if abs(close / last - 1) > CLOSE_REPAIR_THRESHOLD:
+            out[sid] = [last, volume]
+    return out
+
+
+def load_price_breaks() -> dict[str, list[date]]:
+    """Days whose close-to-close return in the cache is not a real return (an unadjusted spin-off,
+    share-class change or reused ticker), per symbol, sorted. See price_breaks.csv."""
+    rows = [line for line in files("ultralisk.data").joinpath(PRICE_BREAKS_FILE).read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")]
+    breaks: dict[str, list[date]] = {}
+    for r in csv.DictReader(rows):
+        breaks.setdefault(r["symbol"], []).append(date.fromisoformat(r["date"]))
+    return {sym: sorted(days) for sym, days in breaks.items()}
 
 
 class AlpacaHistoryProvider:
@@ -55,8 +92,12 @@ class AlpacaHistoryProvider:
         index_history: IndexHistory,
         root: Path = DEFAULT_DATA_DIR,
         log: Callable[[str], None] = print,
+        price_breaks: dict[str, list[date]] | None = None,
     ) -> None:
         self._trading = trading_client
+        # A break makes the stock a new security from that day: its history restarts there, and a
+        # holding is not priced intraday on the break day, so it is sold at the last close before it.
+        self._breaks = price_breaks or {}
         self._data = data_client
         self._index = index_history
         self._cache = root / "history"
@@ -83,6 +124,7 @@ class AlpacaHistoryProvider:
             StockHistoricalDataClient(creds.api_key, creds.secret_key),
             IndexHistory(snapshot[1], snapshot[0], changes),
             root,
+            price_breaks=load_price_breaks(),
         )
 
     # --- calendar ---
@@ -134,7 +176,8 @@ class AlpacaHistoryProvider:
         bars = [self._daily_bars(d) for d in days]
         out: dict[str, list[float]] = {}
         for sid in security_ids:
-            values = [b[sid][field] for b in bars if sid in b]
+            since = max((b for b in self._breaks.get(sid, []) if b <= as_of), default=date.min)
+            values = [b[sid][field] for d, b in zip(days, bars) if sid in b and d >= since]
             out[sid] = values[-lookback:]
         return out
 
@@ -143,7 +186,7 @@ class AlpacaHistoryProvider:
             loaded = _load(self._cache / "daily" / f"{day.isoformat()}.json.gz")
             if loaded is None:
                 raise LookupError(f"no cached daily bars for {day}; run the download first")
-            self._daily[day] = loaded
+            self._daily[day] = repair_closes(loaded, _load(self._cache / "bars5" / f"{day.isoformat()}.json.gz"))
         return self._daily[day]
 
     def spreads(self, security_ids: list[str], as_of: date, lookback: int) -> dict[str, list[float]]:
@@ -178,7 +221,7 @@ class AlpacaHistoryProvider:
             fill: dict[str, float] = {}
             for sid in security_ids:
                 row = bars.get(sid)
-                if not row:
+                if not row or day in self._breaks.get(sid, []) or sum(b is not None for b in row) < MIN_BAR_COVERAGE * len(row):
                     continue
                 before = next((b[1] for b in reversed(row[:k]) if b), None)
                 after = next((b[0] for b in row[k:] if b), None)

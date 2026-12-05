@@ -1,0 +1,54 @@
+# Days whose close-to-close return in the Alpaca history cache is not a real return: an unadjusted
+# spin-off, share-class change, special dividend, merger rename, reused ticker or a one-day
+# unadjusted price. Found 2026-12-04 by comparing every index member's daily returns with Yahoo's
+# adjusted closes (638 of 762 members; Yahoo has no data for the other 124, mostly delisted) and by
+# checking every daily move over 25% (scripts/audit_prices.py). Spin-offs under ~25% of value in
+# delisted stocks would not be caught. When unsure whether a day is real, it is listed: a break
+# only costs the stock its history before that day.
+# The backtest treats the stock as a new security from that day: history restarts, and a holding
+# is sold at the last close before the break.
+symbol,date,reason
+LMCA,2016-04-18,Liberty Media recapitalization into tracking stocks (ours -51%)
+LMCK,2016-04-18,Liberty Media recapitalization into tracking stocks (ours -53%)
+UA,2016-04-08,Under Armour class C shares created; ticker moved to the new class (ours -49% vs Yahoo +6%)
+UAA,2016-04-08,Under Armour share-class change
+BATRA,2016-05-19,Liberty tracking stock change (ours -6% vs Yahoo +2%)
+BATRK,2016-05-19,Liberty tracking stock change (ours -7% vs Yahoo +1%)
+LBTYA,2016-06-21,Liberty Global share change (ours -9% vs Yahoo +5%)
+LBTYK,2016-06-21,Liberty Global share change (ours -9% vs Yahoo +5%)
+JCI,2016-10-31,Adient spin-off not adjusted (ours -8% vs Yahoo +3%)
+YUM,2016-11-01,Yum China spin-off not adjusted (ours -30% vs Yahoo -2%)
+EVHC,2016-12-02,AmSurg-Envision merger; the ticker moved to the merged company (ours +210%)
+UA,2016-12-07,Under Armour tickers reassigned between share classes (ours -13% vs Yahoo +6%)
+UAA,2016-12-07,Under Armour tickers reassigned between share classes (ours +27% vs Yahoo +4%)
+XRX,2017-01-03,Conduent spin-off (ours +20% vs Yahoo +38%)
+SN,2017-01-13,reused ticker (ours +29%)
+TGNA,2017-06-01,Cars.com spin-off not adjusted (ours -78%)
+APTV,2017-12-05,Delphi Technologies spin-off and rename to Aptiv (ours -72% vs Yahoo +2%)
+JWN,2018-03-26,one day priced without the dividend adjustment (ours +38% then -26%)
+JWN,2018-03-27,end of the unadjusted day
+PNR,2018-05-01,nVent spin-off not adjusted (ours -33% vs Yahoo -1%)
+FOX,2019-03-19,Fox Corp began trading under the 21st Century Fox tickers (ours -23% vs Yahoo -3%)
+FOXA,2019-03-19,Fox Corp began trading under the 21st Century Fox tickers (ours -21% vs Yahoo -3%)
+DOW,2019-04-02,Dow Inc. spun off from DowDuPont under the old Dow Chemical ticker (ours -16% vs Yahoo +5%)
+ECHO,2019-09-11,EchoStar BSS spin-off to DISH (ours -17% vs Yahoo +3%)
+CTRA,2019-11-14,reused ticker (ours -49%)
+TT,2020-03-02,Ingersoll-Rand industrial spin-off; renamed Trane Technologies (ours -11% vs Yahoo 0%)
+RTX,2020-04-03,Carrier and Otis spin-offs; United Technologies renamed Raytheon Technologies (ours -71% vs Yahoo -8%)
+AIV,2020-11-03,Aimco share change (ours +51% vs Yahoo +13%)
+PFE,2020-11-17,Upjohn spin-off into Viatris (ours -3% vs Yahoo +2%)
+SLG,2020-12-14,SL Green special dividend paid in stock (ours +2% vs Yahoo -1%)
+MRK,2021-06-03,Organon spin-off (ours -3% vs Yahoo +2%)
+IP,2021-10-01,Sylvamo spin-off (ours -5% vs Yahoo +1%)
+CTRA,2021-10-04,Cabot-Cimarex merger; Cabot renamed Coterra (ours +71%)
+IBM,2021-11-04,Kyndryl spin-off (ours -5% vs Yahoo -1%)
+O,2021-11-15,Orion Office REIT spin-off (ours -2% vs Yahoo +1%)
+MMM,2024-04-01,Solventum spin-off (ours +11% vs Yahoo +6%)
+J,2024-09-30,Amentum spin-off (ours +5% vs Yahoo +1%)
+LEN,2025-01-21,Millrose spin-off (ours +3% vs Yahoo -3%)
+WDC,2025-02-24,Sandisk spin-off (ours +5% vs Yahoo -6%)
+FTV,2025-06-30,Ralliant spin-off (ours +9% vs Yahoo -3%)
+TDG,2025-09-02,special dividend (ours +7% vs Yahoo 0%)
+APTV,2026-04-01,unclear corporate action (ours +6% vs Yahoo -11%)
+TRI,2026-05-04,unclear (ours 0% vs Yahoo +3%)
+SKYD,2026-10-14,unclear (ours 0% vs Yahoo -24%)

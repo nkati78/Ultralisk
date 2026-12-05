@@ -9,6 +9,11 @@ except to sample spreads for any day that is missing:
 Cache, under <data dir>/history: daily adjusted closes and volumes per day, 5-minute bars (open and
 close) per day, and spreads sampled at 3 of the live sample times. Prices are split- and
 dividend-adjusted as of the download, so re-download everything when extending the range.
+
+1-minute bars (open, high, low, close, volume) are a separate download into history/bars1, for
+research on faster effects; nothing else reads them:
+
+    python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01
 """
 
 import gzip
@@ -28,6 +33,7 @@ from ultralisk.data.store import DEFAULT_DATA_DIR, LocalStore
 from ultralisk.pipeline.strategy import ADV_DAYS, LOOKBACK_DAYS
 
 BAR_MINUTES = 5
+MINUTE_BARS_DIR = "bars1"
 # 3 of the live sample times, so backtest costs are defined like live costs at a quarter of the download.
 SPREAD_TIMES = (time(9, 45), time(12, 45), time(15, 45))
 SPREAD_KIND = "spreads_history"
@@ -220,6 +226,44 @@ class AlpacaHistoryProvider:
         todo = [d for d in spread_days if set(spread_symbols(d)) - set(self._spreads.load(SPREAD_KIND, d) or {})]
         self._log(f"spreads: {len(todo)} days to sample")
         self._parallel(todo, lambda d: self.spreads(spread_symbols(d), d, 1), "spreads", workers)
+
+    def download_minute_bars(self, start: date, end: date, workers: int = 4) -> None:
+        """Fill history/bars1 with 1-minute bars from `start` to `end`, for the same symbols per day
+        as the 5-minute bars (that day's and the previous day's members) plus the benchmark.
+        Independent of `download`; resumable: days already cached are skipped."""
+        days = self.trading_days(start, end)
+        before = self.trading_days(days[0] - timedelta(days=10), days[-1])
+        previous = {d: before[i - 1] for i, d in enumerate(before) if i > 0}
+        members = {d: {s for index in ("SPX", "NDX") for s in self.index_constituents(index, d)} for d in before}
+        todo = [d for d in days if not (self._cache / MINUTE_BARS_DIR / f"{d.isoformat()}.json.gz").exists()]
+        self._log(f"1-minute bars: {len(todo)} of {len(days)} days to download")
+        self._parallel(
+            todo, lambda d: self._download_minute_bars(sorted(members[d] | members[previous[d]] | {BENCHMARK}), d), "1-minute bars", workers
+        )
+
+    def _download_minute_bars(self, symbols: list[str], day: date) -> None:
+        """One day of 1-minute bars: per symbol, one [open, high, low, close, volume] per minute of
+        the session, None for a minute with no trade."""
+        from alpaca.data.enums import Adjustment, DataFeed
+        from alpaca.data.requests import StockBarsRequest
+        from alpaca.data.timeframe import TimeFrame
+
+        market_open, market_close = self._sessions[day]
+        n = int((market_close - market_open).total_seconds() // 60)
+        rows: dict[str, list[list[float] | None]] = {}
+        for chunk in _chunks(symbols, SYMBOLS_PER_REQUEST):
+            response = self._data.get_stock_bars(StockBarsRequest(
+                symbol_or_symbols=chunk, timeframe=TimeFrame.Minute,
+                start=market_open, end=market_close, adjustment=Adjustment.ALL, feed=DataFeed.SIP,
+            ))
+            for sid, bars in response.data.items():
+                row: list[list[float] | None] = [None] * n
+                for b in bars:
+                    k = int((b.timestamp.astimezone(EASTERN) - market_open).total_seconds() // 60)
+                    if 0 <= k < n:
+                        row[k] = [round(float(b.open), 4), round(float(b.high), 4), round(float(b.low), 4), round(float(b.close), 4), float(b.volume)]
+                rows[sid] = row
+        _save(self._cache / MINUTE_BARS_DIR / f"{day.isoformat()}.json.gz", rows)
 
     def _download_daily(self, symbols: list[str], days: list[date]) -> None:
         missing = [d for d in days if not (self._cache / "daily" / f"{d.isoformat()}.json.gz").exists()]

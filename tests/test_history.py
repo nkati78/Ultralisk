@@ -102,16 +102,18 @@ class FakeData:
     def get_stock_bars(self, request: Any) -> SimpleNamespace:
         data = {}
         for sym in request.symbol_or_symbols:
-            if request.timeframe.amount == 1:  # daily
+            if request.timeframe.unit.value == "Day":
                 data[sym] = [
                     SimpleNamespace(timestamp=datetime.combine(d, time(4), UTC), close=_close(sym, i), volume=1e6)
                     for i, d in enumerate(DAYS) if request.start.date() <= d <= request.end.date()
                 ]
             else:
+                step = request.timeframe.amount
                 start = request.start if request.start.tzinfo else request.start.replace(tzinfo=UTC)  # the SDK sends UTC
                 data[sym] = [
-                    SimpleNamespace(timestamp=start + timedelta(minutes=5 * k), open=100.0 + k - 0.01, close=100.0 + k)
-                    for k in range(78) if not (sym == "BBB" and k < 12)  # BBB doesn't trade until 10:30
+                    SimpleNamespace(timestamp=start + timedelta(minutes=step * k), open=100.0 + k - 0.01, high=100.0 + k + 0.02,
+                                    low=100.0 + k - 0.02, close=100.0 + k, volume=1000.0)
+                    for k in range(390 // step) if not (sym == "BBB" and k < 60 // step)  # BBB doesn't trade until 10:30
                 ]
         return SimpleNamespace(data=data)
 
@@ -155,6 +157,19 @@ def test_download_fetches_each_day_only_the_symbols_that_day_needs(tmp_path: Pat
     assert bars(DAYS[61]) == {"AAA", "BBB", "DDD"}
     assert "DDD" not in spreads(DAYS[30]) and "DDD" in spreads(DAYS[40])  # DDD's first screens read DAYS[40]
     assert "CCC" not in spreads(DAYS[62])
+
+
+def test_minute_bars_download_into_their_own_folder(tmp_path: Path) -> None:
+    provider = _provider(tmp_path, FakeData())
+    provider.download_minute_bars(DAYS[40], DAYS[41], workers=1)
+
+    with gzip.open(tmp_path / "history" / "bars1" / f"{DAYS[41].isoformat()}.json.gz", "rt") as f:
+        bars = json.load(f)
+    assert set(bars) == {"AAA", "BBB", "CCC", "SPY"}
+    assert len(bars["AAA"]) == 390
+    assert bars["AAA"][2] == pytest.approx([101.99, 102.02, 101.98, 102.0, 1000.0])
+    assert bars["BBB"][59] is None and bars["BBB"][60] is not None
+    assert sorted(p.name for p in (tmp_path / "history").iterdir()) == ["bars1"]  # nothing else written
 
 
 def test_decisions_use_the_last_trade_before_and_fill_at_the_first_trade_after(tmp_path: Path) -> None:

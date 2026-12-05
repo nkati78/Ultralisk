@@ -49,6 +49,7 @@ resumable), then run as often as you like:
 
 ```
 python -m ultralisk.backtest download --start 2016-04-01 --end 2026-12-01 --workers 4
+python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01 --workers 4   # optional: 1-minute bars for research (~4 GB), kept separately in history/bars1
 python -m ultralisk.backtest run --start 2021-12-01 --end 2024-12-31 --strategy rebound --interval 60 --cash 10000
 python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
 ```

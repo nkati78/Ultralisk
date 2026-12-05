@@ -1,6 +1,7 @@
 """Backtests on real historical data (Alpaca prices, rebuilt index membership).
 
     python -m ultralisk.backtest download --start 2021-12-01 --end 2026-12-01
+    python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01   # 1-minute bars, research only
     python -m ultralisk.backtest run --start 2021-12-01 --end 2024-12-31 [--strategy rebound] [--interval 60] [--cash 10000] [--cost-bps 0]
 
 Every run is appended to the research trial log (research/trials.jsonl).
@@ -17,7 +18,7 @@ from ultralisk.data.alpaca_history import BENCHMARK, AlpacaHistoryProvider
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["download", "run"])
+    parser.add_argument("command", choices=["download", "download-1m", "run"])
     parser.add_argument("--start", type=date.fromisoformat, required=True)
     parser.add_argument("--end", type=date.fromisoformat, required=True)
     parser.add_argument("--strategy", choices=sorted(strategies.STRATEGIES), default=strategies.LIVE_STRATEGY)
@@ -30,6 +31,9 @@ def main() -> None:
     provider = AlpacaHistoryProvider.from_env()
     if args.command == "download":
         provider.download(args.start, args.end, args.workers)
+        return
+    if args.command == "download-1m":
+        provider.download_minute_bars(args.start, args.end, args.workers)
         return
     if args.interval % 5:
         parser.error("--interval must be a multiple of 5 (the cached bars are 5 minutes)")

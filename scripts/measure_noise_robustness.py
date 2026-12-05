@@ -51,7 +51,7 @@ def stats(days: list, daily: np.ndarray) -> dict[str, float]:
     return {"net_bps_per_day": float(daily.mean()), "t": t_stat(daily),
             "sharpe": float(daily.mean() / daily.std() * np.sqrt(252)) if daily.std() > 0 else float("nan"),
             "annual_return": float(nav[-1] ** (252 / len(daily)) - 1), "max_drawdown": float(np.min(nav / np.maximum.accumulate(nav) - 1)),
-            "years_positive": sum(x > 0 for x in years.values()), "years": len(years)}
+            "years_positive": int(sum(x > 0 for x in years.values())), "years": len(years)}
 
 
 def main() -> None:
@@ -115,7 +115,7 @@ def main() -> None:
           f"(QQQ cells with Sharpe > 0.7 and t > 2: {sum(r['sharpe'] > 0.7 and r['t'] > 2 for r in qqq)}/9; "
           f"SPY cells net positive: {sum(r['net_bps_per_day'] > 0 for r in spy)}/9; QQQ 2x cost Sharpe {results['QQQ_long_short_cost2x']['sharpe']:.2f})")
     settings = {"windows": list(WINDOWS), "steps": list(STEPS), "base": list(BASE), "target_vol": TARGET_VOL, "vol_days": VOL_DAYS,
-                "sizings": {k: v for k, v in SIZINGS.items()}, "cost_multipliers": [1, 2], "passed": passed}
+                "sizings": {k: v for k, v in SIZINGS.items()}, "cost_multipliers": [1, 2], "passed": bool(passed)}
     log = trials.record_trial("study", "noise_momentum_robustness", start, end, settings, results)
     print(trials.describe(log))
 

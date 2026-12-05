@@ -152,12 +152,13 @@ def vwap(b: Bars) -> np.ndarray:
     return np.where(np.isnan(w), b.c, w)
 
 
-def noise_momentum(days: list[Bars], i: int, long_short: bool, state: dict) -> list[Trade]:
-    if i < NOISE_DAYS:
+def noise_momentum(days: list[Bars], i: int, long_short: bool, state: dict,
+                   noise_days: int = NOISE_DAYS, step: int = NOISE_STEP) -> list[Trade]:
+    if i < noise_days:
         return []
     b = days[i]
-    moves = np.full((NOISE_DAYS, FULL_DAY), np.nan)
-    for r, p in enumerate(days[i - NOISE_DAYS:i]):
+    moves = np.full((noise_days, FULL_DAY), np.nan)
+    for r, p in enumerate(days[i - noise_days:i]):
         moves[r, :p.n] = np.abs(p.c / p.first_open - 1)[:FULL_DAY]
     with np.errstate(invalid="ignore"):
         sigma = np.nanmean(moves[:, :b.n], axis=0)
@@ -167,7 +168,7 @@ def noise_momentum(days: list[Bars], i: int, long_short: bool, state: dict) -> l
     w = vwap(b)
     trades: list[Trade] = []
     side, entry = 0, 0.0
-    for k in range(NOISE_STEP - 1, b.n - 1, NOISE_STEP):
+    for k in range(step - 1, b.n - 1, step):
         c, fill = b.c[k], b.next_o[k + 1]
         if np.isnan(fill):
             break
@@ -282,14 +283,11 @@ def report(name: str, rows: list[tuple[date, list[float], list[float], float]]) 
     return r
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("period", nargs="?", default="in_sample", choices=["in_sample", "validation", "holdout"])
-    args = parser.parse_args()
-    start, end = getattr(periods, args.period.upper())
-
-    provider = AlpacaHistoryProvider.from_env()
-    loaded = provider.trading_days(start - timedelta(days=60), end)  # warm-up for the 14/20-day windows and the EMAs
+def load_series(provider: AlpacaHistoryProvider, start: date, end: date
+                ) -> tuple[list[date], dict[str, list[tuple[date, Bars]]], dict[date, dict]]:
+    """Trading days from 60 calendar days before start (warm-up for the rolling windows and EMAs),
+    each ETF's 1-minute bars per day, and each day's sampled spreads."""
+    loaded = provider.trading_days(start - timedelta(days=60), end)
     series: dict[str, list[tuple[date, Bars]]] = defaultdict(list)
     for d in loaded:
         bars = minute_bars(provider, d)
@@ -297,6 +295,17 @@ def main() -> None:
             if bars and bars.get(e) and (b := to_bars(bars[e])) is not None:
                 series[e].append((d, b))
     spreads = {d: provider._spreads.load(SPREAD_KIND, d) or {} for d in loaded}
+    return loaded, series, spreads
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("period", nargs="?", default="in_sample", choices=["in_sample", "validation", "holdout"])
+    args = parser.parse_args()
+    start, end = getattr(periods, args.period.upper())
+
+    provider = AlpacaHistoryProvider.from_env()
+    loaded, series, spreads = load_series(provider, start, end)
 
     print(f"ETF minute-scale rules, {start} .. {end}; bps per trade unless noted; cost = 20-day average spread per round trip\n")
     header = (f"{'':>16} {'tr/day':>6} {'gross':>7} {'net':>7} {'net/day':>7} {'t(day)':>6} {'win':>5} {'%/yr':>7} {'Sharpe':>6} {'maxDD':>7} | "

@@ -247,5 +247,6 @@ def test_no_code_builds_paths_outside_the_data_layout() -> None:
     repo = Path(__file__).resolve().parent.parent
     old = ['/ "history"', '"spreads_history"', "DEFAULT_DATA_DIR", '/ "options" /']
     offenders = [f"{p.relative_to(repo).as_posix()}: {o}" for d in ("src", "scripts") for p in (repo / d).rglob("*.py")
+                 if p.name != "migrate_data_layout.py"  # it moves the old folders, so it names them
                  for o in old if o in p.read_text(encoding="utf-8")]
     assert offenders == []

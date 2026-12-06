@@ -83,6 +83,13 @@ the noise-boundary rule (`pipeline/noise.py`), the Alpaca credentials and calend
   **Void**: it chose strikes and computed deltas from dividend-adjusted QQQ prices (1.0–1.4% below the real
   ones in 2024), so "ATM" calls were ~1–1.4% ITM and puts as far OTM. To be re-run on the options cache's raw
   prices as an options trial.
+- Options trials 1–2 (declared 2026-12-05, before running): `noise_qqq_0dte` on in-sample 2024-02-01..2025-06-30,
+  $100k, trial 1 with the default fills (VWAP ± $0.02, $0.05/contract), trial 2 with `--worst-fills`. Run before
+  the ThetaData quotes arrive, so fills are assumed. Hypothesis: same-day ATM calls/puts, delta-matched to up to
+  4x, turn the noise signal's breakouts into more return per unit of risk than the ETF, because gamma pays on the
+  trend days the signal catches. Expected: positive return but Sharpe below the ETF's (stock trial 21: 1.48),
+  since theta and spreads on contracts bought mid-day eat most of the convexity; trial 2 near zero or negative.
+  Bar to go on to validation: trial 1 Sharpe ≥ 1.48 and trial 2 Sharpe > 0. Nothing is tuned on these runs.
 
 ## Known gaps
 

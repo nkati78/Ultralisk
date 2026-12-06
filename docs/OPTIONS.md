@@ -90,6 +90,10 @@ the noise-boundary rule (`pipeline/noise.py`), the Alpaca credentials and calend
   trend days the signal catches. Expected: positive return but Sharpe below the ETF's (stock trial 21: 1.48),
   since theta and spreads on contracts bought mid-day eat most of the convexity; trial 2 near zero or negative.
   Bar to go on to validation: trial 1 Sharpe ≥ 1.48 and trial 2 Sharpe > 0. Nothing is tuned on these runs.
+  Results: trial 1 24.0%/yr, Sharpe 1.14, max DD 9.2%, vol 21%, 492 fills, 0 unfilled, 14 blocked by the cutoff
+  (SPY 17.7%, 0.96); trial 2 3.2%/yr, Sharpe 0.15, max DD 11.1%. **Fail**, as expected: beats SPY, not the ETF
+  signal. The ~21 points/yr gap between fill models means fill assumptions decide options results; re-test on
+  ThetaData bid/ask quotes (SPY first, QQQ later) before any options verdict.
 
 ## Known gaps
 

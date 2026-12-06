@@ -54,4 +54,4 @@ NOISE_QQQ = NoiseMomentum(
 
 STRATEGIES: dict[str, Strategy | NoiseMomentum] = {s.name: s for s in [REBOUND, NOISE_QQQ]}
 
-LIVE_STRATEGY = REBOUND.name  # what the scheduled live run trades
+LIVE_STRATEGY = NOISE_QQQ.name  # what the scheduled live run trades (Rebound until 2026-12-05)

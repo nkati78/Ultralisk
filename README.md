@@ -4,8 +4,9 @@ Quant trading system for cross-sectional factor strategies, trading intraday on 
 
 A strategy is `(asset universe, signals, signal combination, objective, constraints)`. Strategies are
 named and registered in `src/ultralisk/strategies.py`; backtests, IC measurement and live trading each
-take `--strategy NAME` (default: `rebound`, the one trading on paper: long-only 5-day reversal). To try
-an idea, add a new `Strategy` under a new name rather than editing one that has been traded or tested.
+take `--strategy NAME` (default: `noise_qqq`, intraday noise-boundary momentum on QQQ, next to trade on paper;
+`rebound`, long-only 5-day reversal, traded on paper in Dec 2026 and is retired). To try
+an idea, add a new `Strategy` (or `NoiseMomentum`) under a new name rather than editing one that has been traded or tested.
 See [docs/VISION.md](docs/VISION.md) for the target design.
 
 ## How a trading day works
@@ -39,6 +40,16 @@ universe -> symbology -> market_data -> screen -> ┬ cost_model
 
 Sizing assumes a ~$10k margin account: no leverage, sale proceeds reusable immediately, no new orders below the $2,000 margin minimum.
 
+### `noise_qqq`: the strategy traded next
+
+A different kind of day for one ETF (QQQ), long or short (`src/ultralisk/pipeline/noise.py`):
+
+1. Pre-market: from the previous 14 sessions' 1-minute bars, the average move from the open at each minute (the "noise area"); the size is min(1, 2% / the last 14 days' daily volatility) of equity.
+2. Every 30 minutes from 10:00: buy if the price is above max(open, yesterday's close) × (1 + noise), sell short if below min(...) × (1 − noise); exit a long below max(upper band, VWAP), a short above min(lower band, VWAP). Whole shares.
+3. One minute before the close, flatten.
+
+It only trades its ETF; other holdings in the account are left alone.
+
 ## Running a backtest
 
 Backtests run on real historical data only: Alpaca prices and quotes (free plan), with S&P 500 /
@@ -52,6 +63,7 @@ python -m ultralisk.backtest download --start 2016-04-01 --end 2026-12-01 --work
 python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01 --workers 4   # optional: 1-minute bars for research (~4 GB), kept separately in history/bars1
 python -m ultralisk.backtest run --start 2021-12-01 --end 2024-12-31 --strategy rebound --interval 60 --cash 10000
 python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
+python -m ultralisk.backtest run --start 2016-04-01 --end 2024-12-31 --strategy noise_qqq --cash 100000   # needs the 1-minute bars
 ```
 
 Research periods are fixed in `src/ultralisk/backtest/periods.py`: tune on in-sample (Apr 2016 –
@@ -108,14 +120,14 @@ process stops, positions stay at Alpaca and are read back on restart.
 ```
 python -m ultralisk.live --dry-run     # one day: decide and log orders, send nothing
 python -m ultralisk.live               # one day: trade (paper unless ALPACA_PAPER_TRADE=false)
-python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: rebound)
+python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: noise_qqq)
 
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          # run every weekday
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  # stop scheduling
 ```
 
 The scheduled task starts at 08:45 ET each weekday; Ultralisk exits on holidays and stops at the close
-(including 13:00 early closes). Logs go to `var/logs/<date>.log`. For analysis, each 5-minute decision
+(including 13:00 early closes); `noise_qqq` checks every 30 minutes from 10:00 and flattens a minute before the close. Logs go to `var/logs/<date>.log`. For analysis, each 5-minute decision
 (prices, scores, targets, orders) is appended to `var/decisions/<date>.jsonl`, and after the close the
 day's orders and fills are read back from Alpaca into `var/fills/<date>.json`, with slippage in bps
 against the price seen when deciding. The machine must be on and you must
@@ -133,8 +145,8 @@ spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-on
 
 ```
 src/ultralisk/
-  strategies.py  Named strategies (signals and parameters); the live one is rebound
-  pipeline/    Orchestrator, pre-market state, the Strategy type and shared rules, intraday session, portfolio
+  strategies.py  Named strategies (signals and parameters); the live one is noise_qqq
+  pipeline/    Orchestrator, pre-market state, the Strategy type and shared rules, intraday session, portfolio, noise-boundary momentum rule
   backtest/    Backtest runner, research periods, trial log (plus legacy simulated broker)
   data/        Data provider protocols, Alpaca live and history providers, index membership, ETF holdings, local store, test dummy
                (plus the legacy event-engine feed)

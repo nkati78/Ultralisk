@@ -107,5 +107,7 @@ the noise-boundary rule (`pipeline/noise.py`), the Alpaca credentials and calend
   intrinsic at expiry (strategies are expected to close before).
 - Early-close days: Alpaca's expiry-day cutoffs aren't documented for them; the same offsets from the close apply.
 - `AlpacaOptionsBroker.order_history` drops multi-leg parent orders (their symbol isn't an OCC symbol).
+- The backtest warms up `history_days` sessions from the option cache itself, which starts 2024-02-01: a run from
+  then first trades on 2024-02-23. Compare against ETF runs over the days actually traded (`daily[0].day`).
 - The data cache covers 0–7 DTE within ±4% of the open; longer-dated or further-out strategies need a
   wider download (`--max-dte`, `--band`).

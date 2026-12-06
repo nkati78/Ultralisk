@@ -94,6 +94,10 @@ the noise-boundary rule (`pipeline/noise.py`), the Alpaca credentials and calend
   (SPY 17.7%, 0.96); trial 2 3.2%/yr, Sharpe 0.15, max DD 11.1%. **Fail**, as expected: beats SPY, not the ETF
   signal. The ~21 points/yr gap between fill models means fill assumptions decide options results; re-test on
   ThetaData bid/ask quotes (SPY first, QQQ later) before any options verdict.
+- Options trial 3 (declared 2026-12-05, before running): `noise_qqq_0dte`, default fills, 2024-02-01..2024-12-31,
+  against stock trial 23 (the same signal on the ETF, same window, $100k): trials 1-2's 1.48 bar came from the ETF
+  over 2016-2024, not the same months. Hypothesis: the options version's Sharpe ≥ the ETF's on the same days.
+  Expected: below it, as in trial 1. No tuning; fills still assumed.
 
 ## Known gaps
 

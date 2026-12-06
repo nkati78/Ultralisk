@@ -102,9 +102,10 @@ Before every commit, check all three and update whichever the change makes stale
 
 1. **CLAUDE.md** (+ docs/STOCKS.md and docs/OPTIONS.md, one per side) — for agents: architecture, file roles, conventions, known gaps, workflow rules.
 2. **README.md** — for developers: what the system does, how to install, run, backtest, and connect Alpaca.
-3. **Ultralisk Model doc** — for the user: strategies, decisions, and tactics. "Ultralisk Model" (https://claude.ai/artifact/HXJ3BiEb3J4XtdTt38TtnU), edited via the Claude Docs connector, project `85cd0810-0ec3-48bb-a0de-d5db44c118f9`. Four tabs, one pair per side:
+3. **Ultralisk Model doc** — for the user: strategies, decisions, and tactics. "Ultralisk Model" (https://claude.ai/artifact/HXJ3BiEb3J4XtdTt38TtnU), edited via the Claude Docs connector, project `85cd0810-0ec3-48bb-a0de-d5db44c118f9`. Five tabs: one pair per side plus a shared Data tab:
    - **Stocks model** (file `4939828b-7c56`, prose node `d122764a-ffa5`) and **Stocks research log** (file `f4825916-bd55`, prose node `55691674-6edb`, trial table `mswyb1x7h88.442`): stock trials as in `research/trials.jsonl`.
    - **Options model** (file `8e208e88-3af0`, prose node `c23ece6d-84d2`) and **Options research log** (file `8880aba2-a839`, prose node `145349e2-af89`, trial table `mswyb1x7h88.205`): options trials as in `research/options_trials.jsonl`.
+   - **Data** (file `59ebef2e-1b14`, prose node `dbed0963-09fb`), shared by both sides: every dataset held (source, coverage, size, known problems) in a summary table plus a section per side and a "Not held" list. Update it, and its "Last updated" date, in the same task whenever data is added, re-downloaded, moved, repaired or removed.
 
 Each research log lists every trial of its side in run order, failures included: number, date, test, period, hypothesis, result, verdict. Add a row with every logged trial, in the same task, on that side's log (rows go in as `"as":"blocks"` row/cell objects, not markdown).
 

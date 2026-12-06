@@ -98,6 +98,9 @@ the noise-boundary rule (`pipeline/noise.py`), the Alpaca credentials and calend
   against stock trial 23 (the same signal on the ETF, same window, $100k): trials 1-2's 1.48 bar came from the ETF
   over 2016-2024, not the same months. Hypothesis: the options version's Sharpe ≥ the ETF's on the same days.
   Expected: below it, as in trial 1. No tuning; fills still assumed.
+  Results: first trade 2024-02-23 (warm-up), so the yardstick is stock trial 24 (same days), not 23. Options
+  30.5%/yr, Sharpe 1.55, max DD 7.6%, vol 20%, 314 fills, 9 blocked; ETF 11.6%/yr, Sharpe 1.82, max DD 3.4%, vol
+  6.4% (~36%/yr levered to the same vol). **Fail**, as expected.
 
 ## Known gaps
 

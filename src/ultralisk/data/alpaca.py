@@ -32,12 +32,16 @@ class AlpacaCredentials:
     paper: bool
 
     @classmethod
-    def from_env(cls) -> "AlpacaCredentials":
-        """Same variable names as Alpaca's MCP server, so one set of keys serves both."""
+    def from_env(cls, prefix: str = "ALPACA") -> "AlpacaCredentials":
+        """Same variable names as Alpaca's MCP server, so one set of keys serves both. The options side
+        reads ALPACA_OPTIONS_API_KEY / ALPACA_OPTIONS_SECRET_KEY / ALPACA_OPTIONS_PAPER_TRADE when set
+        (a separate paper account), else falls back to these."""
+        if prefix != "ALPACA" and f"{prefix}_API_KEY" not in os.environ:
+            prefix = "ALPACA"
         return cls(
-            api_key=os.environ["ALPACA_API_KEY"],
-            secret_key=os.environ["ALPACA_SECRET_KEY"],
-            paper=os.environ.get("ALPACA_PAPER_TRADE", "true").lower() != "false",
+            api_key=os.environ[f"{prefix}_API_KEY"],
+            secret_key=os.environ[f"{prefix}_SECRET_KEY"],
+            paper=os.environ.get(f"{prefix}_PAPER_TRADE", "true").lower() != "false",
         )
 
 
@@ -204,11 +208,12 @@ class AlpacaDataProvider:
         return prices
 
 
-    def minute_rows(self, symbol: str, day: date, until: datetime | None = None, live: bool = False) -> list[list[float] | None] | None:
+    def minute_rows(self, symbol: str, day: date, until: datetime | None = None, live: bool = False, raw: bool = False) -> list[list[float] | None] | None:
         """1-minute bars of `day`'s session up to `until` (default: the close), one
         [open, high, low, close, volume] per minute, None for a minute with no trade; None on a
         market holiday. Adjusted full-market (SIP) bars, which the free plan serves only when
-        older than 15 minutes; `live=True` reads the IEX feed instead (real time, IEX volume only)."""
+        older than 15 minutes; `live=True` reads the IEX feed instead (real time, IEX volume only).
+        `raw=True`: unadjusted prices (option strikes are in raw prices)."""
         from alpaca.data.enums import Adjustment, DataFeed
         from alpaca.data.requests import StockBarsRequest
         from alpaca.data.timeframe import TimeFrame
@@ -220,7 +225,7 @@ class AlpacaDataProvider:
         end = min(until, market_close) if until else market_close
         response = self._data.get_stock_bars(StockBarsRequest(
             symbol_or_symbols=symbol, timeframe=TimeFrame.Minute, start=market_open, end=end,
-            adjustment=Adjustment.ALL, feed=DataFeed.IEX if live else DataFeed.SIP,
+            adjustment=Adjustment.RAW if raw else Adjustment.ALL, feed=DataFeed.IEX if live else DataFeed.SIP,
         ))
         rows: list[list[float] | None] = [None] * int((end - market_open).total_seconds() // 60)
         for b in response.data.get(symbol, []):

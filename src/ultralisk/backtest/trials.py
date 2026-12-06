@@ -8,7 +8,7 @@ enough to rerun the trial: strategy parameters, dates, settings and the git comm
 
 import json
 import subprocess
-from dataclasses import fields
+from dataclasses import asdict, fields, is_dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -21,25 +21,26 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 TRIALS_PATH = REPO_ROOT / "research" / "trials.jsonl"
 
 
-def strategy_parameters(strategy: Strategy | NoiseMomentum) -> dict[str, Any]:
+def strategy_parameters(strategy: Any) -> dict[str, Any]:
     """The strategy's settings, with its signal function by name."""
     out: dict[str, Any] = {}
     for f in fields(strategy):
         value = getattr(strategy, f.name)
         if f.name in ("name", "description"):
             continue
-        out[f.name] = value.__name__ if callable(value) else value
+        out[f.name] = value.__name__ if callable(value) else asdict(value) if is_dataclass(value) else value
     return out
 
 
 def record_trial(
     kind: str,  # "backtest", "ic", or "study" (a signal measured before it is a Strategy)
-    strategy: Strategy | NoiseMomentum | str,  # a study names itself; its parameters go in settings
+    strategy: Strategy | NoiseMomentum | Any,  # any strategy dataclass; a study names itself (str) names itself; its parameters go in settings
     start: date,
     end: date,
     settings: dict[str, Any],
     results: dict[str, Any],
     path: Path = TRIALS_PATH,
+    period_map: dict[str, tuple[date, date]] | None = None,  # the options side has its own periods
 ) -> list[dict[str, Any]]:
     """Append one trial to the log and return the whole log, this trial last."""
     entry = {
@@ -48,7 +49,7 @@ def record_trial(
         "strategy": strategy if isinstance(strategy, str) else strategy.name,
         "start": start.isoformat(),
         "end": end.isoformat(),
-        "periods": periods.touched(start, end),
+        "periods": _touched(start, end, period_map or periods.PERIODS),
         "commit": _git_commit(),
         "parameters": {} if isinstance(strategy, str) else strategy_parameters(strategy),
         "settings": settings,
@@ -60,11 +61,15 @@ def record_trial(
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
-def describe(log: list[dict[str, Any]]) -> str:
+def describe(log: list[dict[str, Any]], path: Path = TRIALS_PATH, period_map: dict[str, tuple[date, date]] | None = None) -> str:
     """One line for the console: this trial's number and how often each period has been used."""
-    per_period = {name: sum(name in t["periods"] for t in log) for name in periods.PERIODS}
+    per_period = {name: sum(name in t["periods"] for t in log) for name in period_map or periods.PERIODS}
     counts = ", ".join(f"{name} {n}" for name, n in per_period.items() if n)
-    return f"trial {len(log)} logged to {TRIALS_PATH.relative_to(REPO_ROOT)} (trials touching: {counts})"
+    return f"trial {len(log)} logged to {path.relative_to(REPO_ROOT)} (trials touching: {counts})"
+
+
+def _touched(start: date, end: date, period_map: dict[str, tuple[date, date]]) -> list[str]:
+    return [name for name, (lo, hi) in period_map.items() if start <= hi and lo <= end]
 
 
 def _git_commit() -> str | None:

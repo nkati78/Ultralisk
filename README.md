@@ -1,6 +1,6 @@
 # Ultralisk
 
-Quant trading system for cross-sectional factor strategies, trading intraday on live prices.
+Quant trading system for systematic strategies on stocks/ETFs and on SPY/QQQ options, trading intraday on live prices.
 
 A strategy is `(asset universe, signals, signal combination, objective, constraints)`. Strategies are
 named and registered in `src/ultralisk/strategies.py`; backtests, IC measurement and live trading each
@@ -91,6 +91,31 @@ Each decision uses the last trade before its time and fills at the first trade a
 half the stock's average quoted spread. `DummyDataProvider` (synthetic data) is only a fixture
 for the unit tests.
 
+## Options (SPY and QQQ)
+
+The options side lives in `src/ultralisk/options/`, separate from the stock side: its own strategies
+(`options/strategies.py`), research periods (`options/periods.py`: in-sample Feb 2024 – Jun 2025, validation
+Jul – Dec 2025, holdout Jan – Sep 2026), trial log (`research/options_trials.jsonl`) and records
+(`<data dir>/options/`). Details and rules: [docs/OPTIONS.md](docs/OPTIONS.md); the stock side's research
+record is in [docs/STOCKS.md](docs/STOCKS.md).
+
+```
+python -m ultralisk.options download --start 2024-02-01 --end 2026-12-04   # SPY/QQQ option 1-minute bars, 0-7 days to expiry, strikes within 4% (~0.9 GB, resumable)
+python -m ultralisk.options run --strategy noise_qqq_0dte --start 2024-02-01 --end 2025-06-30 [--worst-fills]
+python -m ultralisk.options.live --strategy noise_qqq_0dte --dry-run       # one live (paper) options day
+powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Options noise_qqq_0dte   # a separate "Ultralisk Options" task
+```
+
+Alpaca's option history starts in February 2024 and the free plan has no historical quotes, so backtest
+fills use each minute's traded price plus an assumed $0.02 half-spread and $0.05 per contract in fees
+(`--worst-fills`: buy at the minute's high, sell at its low). The underlying's prices in the option cache
+are unadjusted, because strikes are. Backtest and live share the strategy code and Alpaca's expiry-day
+rules: no new same-day positions in the last 30 minutes, expiring positions closed 20 minutes before the
+close. Live option prices are Alpaca's free indicative quotes. Paper trading needs options level 2 (calls
+and puts) or 3 (spreads); Alpaca's paper account has 3. Set `ALPACA_OPTIONS_API_KEY` /
+`ALPACA_OPTIONS_SECRET_KEY` to trade options in a separate paper account; otherwise both sides share one
+account and each touches only its own positions and orders.
+
 ## Alpaca (live data and broker)
 
 Alpaca is the broker and live data source; paper trading by default.
@@ -145,7 +170,8 @@ spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-on
 
 ```
 src/ultralisk/
-  strategies.py  Named strategies (signals and parameters); the live one is noise_qqq
+  strategies.py  Named stock/ETF strategies (signals and parameters); the live one is noise_qqq
+  options/     The options side: SPY/QQQ option data cache, strategies, backtester, broker and live runner
   pipeline/    Orchestrator, pre-market state, the Strategy type and shared rules, intraday session, portfolio, noise-boundary momentum rule
   backtest/    Backtest runner, research periods, trial log (plus legacy simulated broker)
   data/        Data provider protocols, Alpaca live and history providers, index membership, ETF holdings, local store, test dummy

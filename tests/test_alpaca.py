@@ -37,7 +37,7 @@ class FakeTradingClient:
         return [SimpleNamespace(date=d) for d in days if _is_trading_day(d)]
 
     def get_all_positions(self) -> list[SimpleNamespace]:
-        return [SimpleNamespace(symbol=s, qty=str(q)) for s, q in self.held.items()]
+        return [SimpleNamespace(symbol=s, qty=str(q), asset_class="us_equity") for s, q in self.held.items()]
 
     def submit_order(self, request: Any) -> SimpleNamespace:
         self.orders.append(request)

@@ -56,8 +56,8 @@ class AlpacaBroker:
         )
 
     def positions(self) -> dict[str, float]:
-        """Shares held per symbol."""
-        return {p.symbol: float(p.qty) for p in self._client.get_all_positions()}
+        """Shares held per symbol (stocks and ETFs only: option positions belong to the options side)."""
+        return {p.symbol: float(p.qty) for p in self._client.get_all_positions() if not _is_option(p.asset_class)}
 
     def submit(self, security_id: str, quantity: float, allow_short: bool = False) -> str:
         """Market order for `quantity` shares (negative = sell), good for the day. Fractional
@@ -81,7 +81,17 @@ class AlpacaBroker:
         return str(order.id)
 
     def cancel_all(self) -> None:
-        self._client.cancel_orders()
+        """Cancel open stock orders (open option orders belong to the options side)."""
+        self._cancel_open(options=False)
+
+    def _cancel_open(self, options: bool) -> None:
+        from alpaca.trading.enums import QueryOrderStatus
+        from alpaca.trading.requests import GetOrdersRequest
+
+        for o in self._client.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN, limit=ORDERS_PER_PAGE)):
+            is_option = _is_option(o.asset_class) or str(getattr(getattr(o, "order_class", None), "value", "")) == "mleg"  # spreads carry no asset class
+            if is_option == options:
+                self._client.cancel_order_by_id(o.id)
 
     def order_history(self, after: datetime) -> list[OrderRecord]:
         """Every order submitted after `after`, oldest first, paging through Alpaca's 500 limit."""
@@ -109,3 +119,7 @@ class AlpacaBroker:
             if len(page) < ORDERS_PER_PAGE:
                 return list(records.values())
             after = page[-1].submitted_at
+
+
+def _is_option(asset_class: Any) -> bool:
+    return str(getattr(asset_class, "value", asset_class)) == "us_option"

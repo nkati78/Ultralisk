@@ -16,6 +16,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from ultralisk.data.holdings import fetch_index_members
+from ultralisk.data.paths import DataPaths
 from ultralisk.data.store import LocalStore
 
 EASTERN = ZoneInfo("America/New_York")
@@ -63,11 +64,11 @@ class AlpacaDataProvider:
         fetch_members: Callable[[], dict[str, list[str]]] = fetch_index_members,
         today: Callable[[], date] = lambda: datetime.now(EASTERN).date(),
         spread_times: tuple[time, ...] = SPREAD_SAMPLE_TIMES,
-        spread_kind: str = "spreads",  # store kind; a different set of sample times needs its own
+        spread_kind: str = "live_spreads",  # store kind; a different set of sample times needs its own
     ) -> None:
         self._trading = trading_client
         self._data = data_client
-        self._store = store or LocalStore()
+        self._store = store or LocalStore(DataPaths().captured)
         self._fetch_members = fetch_members
         self._today = today
         self._spread_times = spread_times

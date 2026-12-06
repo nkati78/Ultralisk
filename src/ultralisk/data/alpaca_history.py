@@ -6,11 +6,11 @@ except to sample spreads for any day that is missing:
 
     python -m ultralisk.backtest download --start 2021-12-01 --end 2026-12-01
 
-Cache, under <data dir>/history: daily adjusted closes and volumes per day, 5-minute bars (open and
+Cache, under <data dir>/market/stocks (data/paths.py): daily adjusted closes and volumes per day, 5-minute bars (open and
 close) per day, and spreads sampled at 3 of the live sample times. Prices are split- and
 dividend-adjusted as of the download, so re-download everything when extending the range.
 
-1-minute bars (open, high, low, close, volume) are a separate download into history/bars1, for
+1-minute bars (open, high, low, close, volume) are a separate download into market/stocks/bars1, for
 research on faster effects; nothing else reads them:
 
     python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01
@@ -31,7 +31,8 @@ from typing import Any
 from ultralisk.data.alpaca import EASTERN, AlpacaCredentials, AlpacaDataProvider, _chunks
 from ultralisk.data.base import DecisionPrices
 from ultralisk.data.membership import IndexHistory, load_changes
-from ultralisk.data.store import DEFAULT_DATA_DIR, LocalStore
+from ultralisk.data.paths import DATA_DIR, DataPaths
+from ultralisk.data.store import LocalStore
 from ultralisk.pipeline.strategy import ADV_DAYS, LOOKBACK_DAYS
 
 BAR_MINUTES = 5
@@ -39,7 +40,7 @@ MINUTE_BARS_DIR = "bars1"
 MINUTE_ETFS = ("SPY", "QQQ")  # index ETFs in the 1-minute bars: market reference and single-asset research
 # 3 of the live sample times, so backtest costs are defined like live costs at a quarter of the download.
 SPREAD_TIMES = (time(9, 45), time(12, 45), time(15, 45))
-SPREAD_KIND = "spreads_history"
+SPREAD_KIND = "spreads"
 CALENDAR_START = date(2015, 1, 1)
 SYMBOLS_PER_REQUEST = 200
 BENCHMARK = "SPY"  # S&P 500; dividend-adjusted bars track its total return less the 0.09%/yr fund fee
@@ -90,7 +91,7 @@ class AlpacaHistoryProvider:
         trading_client: Any,
         data_client: Any,
         index_history: IndexHistory,
-        root: Path = DEFAULT_DATA_DIR,
+        root: Path = DATA_DIR,
         log: Callable[[str], None] = print,
         price_breaks: dict[str, list[date]] | None = None,
     ) -> None:
@@ -100,8 +101,8 @@ class AlpacaHistoryProvider:
         self._breaks = price_breaks or {}
         self._data = data_client
         self._index = index_history
-        self._cache = root / "history"
-        self._spreads = LocalStore(root)
+        self._cache = DataPaths(root).stock_market
+        self._spreads = LocalStore(self._cache)
         # Reused for its spread sampling only, at the history sample times.
         self._sampler = AlpacaDataProvider(trading_client, data_client, self._spreads, spread_times=SPREAD_TIMES, spread_kind=SPREAD_KIND)
         self._log = log
@@ -111,13 +112,13 @@ class AlpacaHistoryProvider:
         self._minutes: dict[date, dict[str, list]] = {}
 
     @classmethod
-    def from_env(cls, root: Path = DEFAULT_DATA_DIR) -> "AlpacaHistoryProvider":
+    def from_env(cls, root: Path = DATA_DIR) -> "AlpacaHistoryProvider":
         from alpaca.data.historical import StockHistoricalDataClient
         from alpaca.trading.client import TradingClient
 
         creds = AlpacaCredentials.from_env()
         fetched, changes = load_changes()
-        snapshot = LocalStore(root).latest_on_or_before("holdings", fetched)
+        snapshot = LocalStore(DataPaths(root).captured).latest_on_or_before("holdings", fetched)
         if snapshot is None:
             raise LookupError(f"no index holdings snapshot on or before {fetched} (when the change list was fetched)")
         return cls(
@@ -280,7 +281,7 @@ class AlpacaHistoryProvider:
         self._parallel(todo, lambda d: self.spreads(spread_symbols(d), d, 1), "spreads", workers)
 
     def download_minute_bars(self, start: date, end: date, workers: int = 4) -> None:
-        """Fill history/bars1 with 1-minute bars from `start` to `end`, for the same symbols per day
+        """Fill market/stocks/bars1 with 1-minute bars from `start` to `end`, for the same symbols per day
         as the 5-minute bars (that day's and the previous day's members) plus MINUTE_ETFS, then sample
         the ETFs' spreads (members' spreads come from `download`) into the spread history.
         Independent of `download`; resumable: days already cached are skipped."""

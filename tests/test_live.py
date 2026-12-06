@@ -107,7 +107,7 @@ def test_holiday_does_nothing(tmp_path: Path) -> None:
     run_trading_day(FakeLiveProvider(closed={DAY}), broker, REBOUND, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path)
 
     assert broker.orders == [] and broker.cancels == 0
-    assert not (tmp_path / "decisions").exists()
+    assert not (tmp_path / "runs" / "stocks" / "decisions").exists()
 
 
 def test_a_day_trades_long_only_sells_first_and_exits_names_outside_the_universe(tmp_path: Path) -> None:
@@ -129,7 +129,7 @@ def test_every_decision_is_journaled_with_its_inputs_and_orders(tmp_path: Path) 
 
     run_trading_day(FakeLiveProvider(), FakeBroker(), REBOUND, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
 
-    records = [json.loads(line) for line in (tmp_path / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
+    records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
     assert len(records) == len(decision_times(_at(9, 30), _at(16, 0)))
     first = records[0]
     assert first["time"] == _at(9, 35).isoformat() and first["equity"] == 10_000.0 and first["shares"] == {}
@@ -142,7 +142,7 @@ def test_fills_are_reconciled_against_decision_prices_at_the_close(tmp_path: Pat
 
     run_trading_day(FakeLiveProvider(), broker, REBOUND, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path)
 
-    fills = json.loads((tmp_path / "fills" / f"{DAY}.json").read_text())
+    fills = json.loads((tmp_path / "runs" / "stocks" / "fills" / f"{DAY}.json").read_text())
     assert [f["id"] for f in fills] == [r.id for r in broker.records]
     assert all(f["slippage_bps"] == pytest.approx(1.0) for f in fills)  # 1 bp worse on buys and sells alike
 
@@ -156,7 +156,7 @@ def test_a_rejected_order_does_not_stop_the_day(tmp_path: Path) -> None:
     run_trading_day(FakeLiveProvider(), broker, REBOUND, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, data_dir=tmp_path / "2")
 
     assert broker.shares and rejected not in broker.shares
-    journaled = json.loads((tmp_path / "2" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()[0])
+    journaled = json.loads((tmp_path / "2" / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()[0])
     assert any(o["symbol"] == rejected and o["order_id"] is None and o["error"] for o in journaled["orders"])
 
 
@@ -174,5 +174,5 @@ def test_dry_run_sends_and_cancels_nothing_but_still_journals(tmp_path: Path) ->
     run_trading_day(FakeLiveProvider(), broker, REBOUND, now=Clock(_at(8, 45)).now, sleep_until=lambda at: None, dry_run=True, data_dir=tmp_path)
 
     assert broker.orders == [] and broker.cancels == 0
-    assert (tmp_path / "decisions" / f"{DAY}.jsonl").exists()
-    assert not (tmp_path / "fills").exists()
+    assert (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").exists()
+    assert not (tmp_path / "runs" / "stocks" / "fills").exists()

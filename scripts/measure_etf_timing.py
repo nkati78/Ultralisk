@@ -14,7 +14,7 @@ on SPY and on QQQ:
                  big drawdowns happen below the line. Expected: return slightly below
                  buy-and-hold, much smaller max drawdown, Sharpe a little higher.
 
-Daily closes are each day's last 1-minute close (history/bars1; QQQ is not in the daily cache).
+Daily closes are each day's last 1-minute close (market/stocks/bars1; QQQ is not in the daily cache).
 Decisions use the closes through the previous day plus the 15:58 price (the second-to-last
 1-minute close) as today's provisional close; trades fill at the day's last 1-minute close
 (market-on-close). Cash earns nothing. Cost: half the ETF's 20-day average quoted spread on each

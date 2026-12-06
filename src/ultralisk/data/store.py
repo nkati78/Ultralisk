@@ -1,18 +1,14 @@
-"""A small on-disk store for data we collect ourselves and can't re-download later:
-daily index membership snapshots and sampled daily spreads. One JSON file per (kind, date).
+"""A small on-disk store: one JSON file per (kind, date) under a root folder. Used for data we
+collect ourselves (holdings snapshots, sampled spreads) and for each day's fills.
 """
 
 import json
-import os
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-DEFAULT_DATA_DIR = Path(os.environ.get("ULTRALISK_DATA_DIR", "var"))
-
-
 class LocalStore:
-    def __init__(self, root: Path = DEFAULT_DATA_DIR) -> None:
+    def __init__(self, root: Path) -> None:
         self._root = root
 
     def load(self, kind: str, day: date) -> Any | None:

@@ -9,7 +9,7 @@ underlying so far, listed contracts near the money, indicative quote midpoints),
 decide, drop orders the expiry-day cutoff would reject, and send each ticket (closing tickets
 first) as a day market order, multi-leg for spreads. Positions expiring today are closed
 EXPIRY_EXIT_MINUTES before the close (Alpaca may liquidate them from 15:45); with `flat_at_close`
-everything is closed a minute before the close. Records go under <data dir>/options: logs,
+everything is closed a minute before the close. Records go under <data dir>/runs/options: logs,
 decisions/<day>.jsonl (each check's inputs and orders), fills/<day>.json at the close.
 """
 
@@ -25,7 +25,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ultralisk.data.alpaca import EASTERN, AlpacaCredentials, AlpacaDataProvider
-from ultralisk.data.store import DEFAULT_DATA_DIR, LocalStore
+from ultralisk.data.paths import DATA_DIR, DataPaths
+from ultralisk.data.store import LocalStore
 from ultralisk.execution.alpaca import AccountSummary, OrderRecord
 from ultralisk.options.alpaca import CREDENTIALS_PREFIX, AlpacaOptionsBroker, AlpacaOptionsData
 from ultralisk.options.contracts import EXPIRY_EXIT_MINUTES, parse
@@ -94,7 +95,7 @@ def run_options_day(
     now: Callable[[], datetime] = lambda: datetime.now(EASTERN),
     sleep_until: Callable[[datetime], None] | None = None,
     dry_run: bool = False,
-    data_dir: Path = DEFAULT_DATA_DIR,
+    data_dir: Path = DATA_DIR,  # the data root (data/paths.py)
     max_dte: int = MAX_DTE,
     band: float = BAND,
 ) -> None:
@@ -106,7 +107,7 @@ def run_options_day(
         return
     market_open, market_close = hours
     n = int((market_close - market_open).total_seconds() // 60)
-    journal = data_dir / "options" / "decisions" / f"{today.isoformat()}.jsonl"
+    journal = DataPaths(data_dir).runs("options") / "decisions" / f"{today.isoformat()}.jsonl"
 
     days = stocks.trading_days(today - timedelta(days=strategy.history_days * 2 + 14), today - timedelta(days=1))[-strategy.history_days:]
     history = {u: [s for d in days if (r := stocks.minute_rows(u, d, raw=True)) and (s := noise.Session.from_rows(r))] for u in strategy.underlyings}
@@ -150,7 +151,7 @@ def run_options_day(
     sleep_until(market_close)
     if not dry_run:
         fills = [asdict(o) for o in broker.order_history(market_open)]
-        LocalStore(data_dir / "options").save("fills", today, fills)
+        LocalStore(DataPaths(data_dir).runs("options")).save("fills", today, fills)
         log.info("fills: %d option orders, %d filled", len(fills), sum(1 for f in fills if f["filled_quantity"] > 0))
     log.info("close: equity %.2f, option positions %s", broker.account().equity, broker.positions())
 
@@ -194,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strategy", choices=sorted(STRATEGIES), required=True)
     args = parser.parse_args(argv)
 
-    log_dir = DEFAULT_DATA_DIR / "options" / "logs"
+    log_dir = DataPaths().runs("options") / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     handlers: list[logging.Handler] = [logging.FileHandler(log_dir / f"{datetime.now(EASTERN).date().isoformat()}.log", encoding="utf-8")]
     if sys.stderr is not None:

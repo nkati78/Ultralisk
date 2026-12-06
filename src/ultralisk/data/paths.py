@@ -1,0 +1,47 @@
+"""Where Ultralisk keeps data on disk. Every module gets its folders from here.
+
+    <data dir>/                         ULTRALISK_DATA_DIR (default: var/ in the repo, gitignored)
+      market/                           downloads that can be rebuilt from Alpaca
+        stocks/  daily  bars5  bars1  spreads
+        options/ SPY  QQQ
+        logs/                           download logs
+      captured/                         collected live, can't be re-downloaded: back it up
+        holdings  live_spreads
+      runs/                             what live (paper) trading did, per side
+        stocks/  logs  decisions  fills
+        options/ logs  decisions  fills
+      research/                         output of study scripts
+"""
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+DATA_DIR = Path(os.environ.get("ULTRALISK_DATA_DIR", "var"))
+
+Side = Literal["stocks", "options"]
+
+
+@dataclass(frozen=True)
+class DataPaths:
+    root: Path = DATA_DIR
+
+    @property
+    def stock_market(self) -> Path:
+        return self.root / "market" / "stocks"
+
+    @property
+    def option_market(self) -> Path:
+        return self.root / "market" / "options"
+
+    @property
+    def captured(self) -> Path:
+        return self.root / "captured"
+
+    def runs(self, side: Side) -> Path:
+        return self.root / "runs" / side
+
+    @property
+    def research(self) -> Path:
+        return self.root / "research"

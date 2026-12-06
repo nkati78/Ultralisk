@@ -53,7 +53,7 @@ from measure_noise_robustness import stats  # noqa: E402
 from ultralisk.backtest import periods, trials  # noqa: E402
 from ultralisk.data.alpaca import EASTERN, AlpacaCredentials  # noqa: E402
 from ultralisk.data.alpaca_history import SPREAD_KIND, AlpacaHistoryProvider  # noqa: E402
-from ultralisk.data.store import DEFAULT_DATA_DIR  # noqa: E402
+from ultralisk.data.paths import DataPaths  # noqa: E402
 from ultralisk.pipeline import noise  # noqa: E402
 from ultralisk.strategies import NOISE_QQQ  # noqa: E402
 
@@ -63,7 +63,7 @@ MAX_LEVERAGE, PREMIUM_BUDGET = 4.0, 0.02
 HALF_SPREAD, FEE = 0.02, 0.05  # dollars per contract-share, dollars per contract
 RATE = 0.05
 FILL_WINDOW = 5  # minutes to find an option trade after the fill time
-CACHE = DEFAULT_DATA_DIR / "history" / "options"
+CACHE = DataPaths().research / "noise_options_cache"  # this void study's own cache (adjusted prices)
 VARIANTS = [(e, k, s) for e in ("0dte", "1dte") for k in ("atm", "otm") for s in ("delta", "premium")]
 
 

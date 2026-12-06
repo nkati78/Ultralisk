@@ -34,7 +34,8 @@ from typing import Any, Protocol
 from ultralisk import strategies
 from ultralisk.data.alpaca import EASTERN, AlpacaCredentials, AlpacaDataProvider
 from ultralisk.data.base import DataProvider
-from ultralisk.data.store import DEFAULT_DATA_DIR, LocalStore
+from ultralisk.data.paths import DATA_DIR, DataPaths
+from ultralisk.data.store import LocalStore
 from ultralisk.execution.alpaca import AccountSummary, AlpacaBroker, OrderRecord
 from ultralisk.pipeline import noise
 from ultralisk.pipeline.intraday import decide_orders
@@ -93,7 +94,7 @@ def run_trading_day(
     now: Callable[[], datetime] = lambda: datetime.now(EASTERN),
     sleep_until: Callable[[datetime], None] | None = None,
     dry_run: bool = False,
-    data_dir: Path = DEFAULT_DATA_DIR,
+    data_dir: Path = DATA_DIR,  # the data root (data/paths.py)
 ) -> None:
     sleep_until = sleep_until or (lambda at: _sleep_until(at, now))
     today = now().astimezone(EASTERN).date()
@@ -102,7 +103,7 @@ def run_trading_day(
         log.info("market closed on %s; nothing to do", today)
         return
     market_open, market_close = hours
-    journal = data_dir / "decisions" / f"{today.isoformat()}.jsonl"
+    journal = DataPaths(data_dir).runs("stocks") / "decisions" / f"{today.isoformat()}.jsonl"
 
     premarket = build_premarket_pipeline(provider, strategy).run(PipelineState(as_of=today))
     log.info(
@@ -123,7 +124,7 @@ def run_trading_day(
     if not dry_run:
         broker.cancel_all()
         fills = reconcile_fills(broker.order_history(market_open), journal)
-        LocalStore(data_dir).save("fills", today, fills)
+        LocalStore(DataPaths(data_dir).runs("stocks")).save("fills", today, fills)
         slippage = [f["slippage_bps"] for f in fills if f["slippage_bps"] is not None]
         log.info(
             "fills: %d of %d orders filled, mean slippage %s bps",
@@ -147,7 +148,7 @@ def run_noise_day(
     now: Callable[[], datetime] = lambda: datetime.now(EASTERN),
     sleep_until: Callable[[datetime], None] | None = None,
     dry_run: bool = False,
-    data_dir: Path = DEFAULT_DATA_DIR,
+    data_dir: Path = DATA_DIR,  # the data root (data/paths.py)
     pause: Callable[[float], None] = time.sleep,
 ) -> None:
     """One day of noise-boundary momentum on `strategy.symbol`, with the backtest's rule
@@ -160,7 +161,7 @@ def run_noise_day(
         log.info("market closed on %s; nothing to do", today)
         return
     market_open, market_close = hours
-    journal = data_dir / "decisions" / f"{today.isoformat()}.jsonl"
+    journal = DataPaths(data_dir).runs("stocks") / "decisions" / f"{today.isoformat()}.jsonl"
     sym = strategy.symbol
 
     days = provider.trading_days(today - timedelta(days=strategy.history_days * 2 + 14), today - timedelta(days=1))[-strategy.history_days:]
@@ -189,7 +190,7 @@ def run_noise_day(
     if not dry_run:
         broker.cancel_all()
         fills = [f for f in reconcile_fills(broker.order_history(market_open), journal) if f["symbol"] == sym]
-        LocalStore(data_dir).save("fills", today, fills)
+        LocalStore(DataPaths(data_dir).runs("stocks")).save("fills", today, fills)
         slippage = [f["slippage_bps"] for f in fills if f["slippage_bps"] is not None]
         log.info("fills: %d of %d orders filled, mean slippage %s bps", sum(1 for f in fills if f["filled_quantity"] > 0), len(fills),
                  f"{sum(slippage) / len(slippage):.2f}" if slippage else "n/a")
@@ -369,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strategy", choices=sorted(strategies.STRATEGIES), default=strategies.LIVE_STRATEGY)
     args = parser.parse_args(argv)
 
-    log_dir = DEFAULT_DATA_DIR / "logs"
+    log_dir = DataPaths().runs("stocks") / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     handlers: list[logging.Handler] = [
         logging.FileHandler(log_dir / f"{datetime.now(EASTERN).date().isoformat()}.log", encoding="utf-8"),

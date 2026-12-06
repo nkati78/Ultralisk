@@ -2,7 +2,7 @@
 
     python scripts/measure_vwap_reversion.py [in_sample|validation|holdout]
 
-Declared 2026-12-04 before any result was seen. From 1-minute bars (history/bars1): VWAP since
+Declared 2026-12-04 before any result was seen. From 1-minute bars (market/stocks/bars1): VWAP since
 the open uses the typical price (high + low + close) / 3 weighted by volume; the band width sigma
 is the volume-weighted standard deviation of the typical price around that VWAP, since the open
 (the usual "VWAP bands"). Rules, per ETF, one position at a time:

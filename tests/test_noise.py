@@ -184,7 +184,7 @@ def test_live_day_buys_the_breakout_flattens_before_the_close_and_journals_each_
     shares = math.floor(10_000.0 / 103.0)
     assert broker.orders == [("QQQ", shares), ("QQQ", -shares)]
     assert broker.shares == {"AAPL": 5.0}
-    records = [json.loads(line) for line in (tmp_path / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
+    records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
     assert len(records) == 13 and records[0]["time"] == _at(10, 0).isoformat() and records[0]["new_side"] == 1
     assert records[-1]["flatten"] and records[-1]["time"] == _at(15, 59).isoformat()
 

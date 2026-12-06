@@ -10,7 +10,7 @@ the morning's direction. They found an R^2 of about 1.6% and a timing return of 
 (~2.6 bps a day). Expected here: a positive slope, weaker than published (the effect has been
 public since 2018), about +1 bp a day gross; stronger on days with a big first half-hour.
 
-Rules, from the 1-minute bars (history/bars1): r_first = close at 10:00 / previous day's last
+Rules, from the 1-minute bars (market/stocks/bars1): r_first = close at 10:00 / previous day's last
 close - 1. Decide at the close of the bar ending 30 minutes before the close (15:30; 12:30 on early
 closes), enter at the next bar's open, exit at the day's last 1-minute close (a market-on-close
 order). "long_short": long if r_first > 0, short if < 0. "long_only": long if r_first > 0, else

@@ -28,7 +28,7 @@ the noise-boundary rule (`pipeline/noise.py`), the Alpaca credentials and calend
   `OPEN_CUTOFF_MINUTES` 30 (Alpaca rejects opening orders in same-day SPY/QQQ contracts after 15:30) and
   `EXPIRY_EXIT_MINUTES` 20 (Alpaca may auto-liquidate at-risk expiring positions from 15:45; ITM longs left
   open would be exercised into shares).
-- `data.py` — `OptionHistory`: cache `<data dir>/history/options/<UNDERLYING>/<day>.json.gz` = RAW underlying
+- `data.py` — `OptionHistory`: cache `<data dir>/market/options/<UNDERLYING>/<day>.json.gz` = RAW underlying
   1-minute rows (strikes are raw; the stock cache's bars are dividend-adjusted, 1–3% low in 2024 — that
   bug voided stock trial 22), `chain` {expiry: {call/put: strikes}} for expiries ≤ `MAX_DTE` 7 calendar
   days and strikes within `BAND` 4% of the open (whole/half dollars only; odd adjusted strikes like 414.78
@@ -67,7 +67,7 @@ the noise-boundary rule (`pipeline/noise.py`), the Alpaca credentials and calend
   bars (`AlpacaDataProvider.minute_rows(..., raw=True)`), then at each check, the expiry exit and the flatten:
   cancel option orders, read option positions and equity, view = IEX minute bars so far + live chain +
   indicative prices, decide, skip blocked openings, send closing tickets first. Records under
-  `<data dir>/options/`: `logs/<day>.log`, `decisions/<day>.jsonl` (positions, equity, underlying bar, option
+  `<data dir>/runs/options/`: `logs/<day>.log`, `decisions/<day>.jsonl` (positions, equity, underlying bar, option
   prices looked at, tickets with order ids/errors), `fills/<day>.json`.
 - `__main__.py` — `python -m ultralisk.options download --start --end [--underlyings] [--max-dte] [--band]
   [--workers]` and `run --strategy --start --end [--cash 100000] [--worst-fills]` (logs to the options trial log).

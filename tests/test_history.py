@@ -148,7 +148,7 @@ def test_download_fetches_each_day_only_the_symbols_that_day_needs(tmp_path: Pat
     provider.download(DAYS[30], DAYS[-1], workers=2)
 
     def bars(d: date) -> set[str]:
-        with gzip.open(tmp_path / "history" / "bars5" / f"{d.isoformat()}.json.gz", "rt") as f:
+        with gzip.open(tmp_path / "market" / "stocks" / "bars5" / f"{d.isoformat()}.json.gz", "rt") as f:
             return set(json.load(f))
 
     def spreads(d: date) -> set[str]:
@@ -165,13 +165,13 @@ def test_minute_bars_download_into_their_own_folder(tmp_path: Path) -> None:
     provider = _provider(tmp_path, FakeData())
     provider.download_minute_bars(DAYS[40], DAYS[41], workers=1)
 
-    with gzip.open(tmp_path / "history" / "bars1" / f"{DAYS[41].isoformat()}.json.gz", "rt") as f:
+    with gzip.open(tmp_path / "market" / "stocks" / "bars1" / f"{DAYS[41].isoformat()}.json.gz", "rt") as f:
         bars = json.load(f)
     assert set(bars) == {"AAA", "BBB", "CCC", "SPY", "QQQ"}
     assert len(bars["AAA"]) == 390
     assert bars["AAA"][2] == pytest.approx([101.99, 102.02, 101.98, 102.0, 1000.0])
     assert bars["BBB"][59] is None and bars["BBB"][60] is not None
-    assert sorted(p.name for p in (tmp_path / "history").iterdir()) == ["bars1"]  # no other bars written
+    assert not {"bars5", "daily"} & {p.name for p in (tmp_path / "market" / "stocks").iterdir()}  # no other bars written
     assert provider.spreads(["SPY", "QQQ"], DAYS[41], 2) == {"SPY": pytest.approx([2.0] * 2), "QQQ": pytest.approx([2.0] * 2)}
 
 
@@ -203,7 +203,7 @@ def test_a_price_break_restarts_history_and_leaves_the_break_day_unpriced(tmp_pa
 def test_a_daily_close_far_from_the_last_5_minute_close_is_replaced_by_it(tmp_path: Path) -> None:
     provider = _provider(tmp_path, FakeData())
     provider.download(DAYS[40], DAYS[41], workers=1)
-    path = tmp_path / "history" / "daily" / f"{DAYS[41].isoformat()}.json.gz"
+    path = tmp_path / "market" / "stocks" / "daily" / f"{DAYS[41].isoformat()}.json.gz"
     with gzip.open(path, "rt") as f:
         daily = json.load(f)
     daily["AAA"][0] = 150.0  # a bad print: the intraday bars end at 141
@@ -217,7 +217,7 @@ def test_a_daily_close_far_from_the_last_5_minute_close_is_replaced_by_it(tmp_pa
 def test_a_stock_missing_most_of_its_bars_is_not_priced_intraday(tmp_path: Path) -> None:
     provider = _provider(tmp_path, FakeData())
     provider.download(DAYS[40], DAYS[40], workers=1)
-    path = tmp_path / "history" / "bars5" / f"{DAYS[40].isoformat()}.json.gz"
+    path = tmp_path / "market" / "stocks" / "bars5" / f"{DAYS[40].isoformat()}.json.gz"
     with gzip.open(path, "rt") as f:
         bars = json.load(f)
     bars["AAA"] = [bars["AAA"][0]] + [None] * 77  # a vendor gap: one bar all day
@@ -240,3 +240,12 @@ def test_backtest_runs_on_the_history_cache(tmp_path: Path) -> None:
     spy = provider.prices(["SPY"], DAYS[-1], 4)["SPY"]  # the download caches the benchmark too
     assert [d.benchmark_return for d in result.daily] == pytest.approx([b / a - 1 for a, b in zip(spy, spy[1:])])
     assert {"benchmark_total_return", "excess_annual_return", "information_ratio"} <= set(result.summary)
+
+
+def test_no_code_builds_paths_outside_the_data_layout() -> None:
+    """Folders come from data/paths.py; the pre-2026-12-05 layout's names must not come back."""
+    repo = Path(__file__).resolve().parent.parent
+    old = ['/ "history"', '"spreads_history"', "DEFAULT_DATA_DIR", '/ "options" /']
+    offenders = [f"{p.relative_to(repo).as_posix()}: {o}" for d in ("src", "scripts") for p in (repo / d).rglob("*.py")
+                 for o in old if o in p.read_text(encoding="utf-8")]
+    assert offenders == []

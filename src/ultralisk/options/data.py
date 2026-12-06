@@ -1,6 +1,6 @@
 """Historical option data from Alpaca, cached locally for backtests.
 
-One file per underlying and trading day: <data dir>/history/options/<UNDERLYING>/<day>.json.gz with
+One file per underlying and trading day: <data dir>/market/options/<UNDERLYING>/<day>.json.gz with
   "underlying": the ETF's 1-minute rows, RAW prices (not dividend-adjusted like the stock cache:
                 strikes are in raw prices), [open, high, low, close, volume] or None per minute;
   "chain":      {expiry: {"call": [strikes], "put": [strikes]}} for expiries within `max_dte`
@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from ultralisk.data.alpaca import EASTERN, AlpacaCredentials
-from ultralisk.data.store import DEFAULT_DATA_DIR
+from ultralisk.data.paths import DATA_DIR, DataPaths
 from ultralisk.options.contracts import Contract
 
 OPTIONS_START = date(2024, 2, 1)  # Alpaca's option history (2024-02-02 has no option bars)
@@ -51,14 +51,14 @@ class OptionHistory:
     """Reads (and downloads) the option cache."""
 
     def __init__(self, trading_client: Any = None, stock_client: Any = None, option_client: Any = None,
-                 root: Path = DEFAULT_DATA_DIR, log: Callable[[str], None] = print) -> None:
+                 root: Path = DATA_DIR, log: Callable[[str], None] = print) -> None:
         self._trading, self._stocks, self._options = trading_client, stock_client, option_client
-        self._root = root / "history" / "options"
+        self._root = DataPaths(root).option_market
         self._log = log
         self._days: dict[tuple[str, date], OptionDay | None] = {}
 
     @classmethod
-    def from_env(cls, root: Path = DEFAULT_DATA_DIR) -> "OptionHistory":
+    def from_env(cls, root: Path = DATA_DIR) -> "OptionHistory":
         from alpaca.data.historical import StockHistoricalDataClient
         from alpaca.data.historical.option import OptionHistoricalDataClient
         from alpaca.trading.client import TradingClient

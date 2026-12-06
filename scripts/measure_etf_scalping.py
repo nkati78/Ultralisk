@@ -2,7 +2,7 @@
 
     python scripts/measure_etf_scalping.py [in_sample|validation|holdout]
 
-Declared 2026-12-05 before any result was seen. All rules use the 1-minute bars (history/bars1):
+Declared 2026-12-05 before any result was seen. All rules use the 1-minute bars (market/stocks/bars1):
 decide at a bar's close, fill at the next bar's open (the first one with a trade), one position at
 a time, flat at the day's last 1-minute close. Each trade uses 100% of capital, unlevered. Cost per
 round trip: the ETF's average quoted spread over the 20 days before (~0.4 bps SPY, ~0.6 bps QQQ).

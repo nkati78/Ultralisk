@@ -60,7 +60,7 @@ resumable), then run as often as you like:
 
 ```
 python -m ultralisk.backtest download --start 2016-04-01 --end 2026-12-01 --workers 4
-python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01 --workers 4   # optional: 1-minute bars for research (~4 GB), kept separately in history/bars1
+python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01 --workers 4   # optional: 1-minute bars for research (~4 GB), kept separately in market/stocks/bars1
 python -m ultralisk.backtest run --start 2021-12-01 --end 2024-12-31 --strategy rebound --interval 60 --cash 10000
 python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
 python -m ultralisk.backtest run --start 2016-04-01 --end 2024-12-31 --strategy noise_qqq --cash 100000   # needs the 1-minute bars
@@ -96,7 +96,7 @@ for the unit tests.
 The options side lives in `src/ultralisk/options/`, separate from the stock side: its own strategies
 (`options/strategies.py`), research periods (`options/periods.py`: in-sample Feb 2024 – Jun 2025, validation
 Jul – Dec 2025, holdout Jan – Sep 2026), trial log (`research/options_trials.jsonl`) and records
-(`<data dir>/options/`). Details and rules: [docs/OPTIONS.md](docs/OPTIONS.md); the stock side's research
+(`<data dir>/runs/options/`). Details and rules: [docs/OPTIONS.md](docs/OPTIONS.md); the stock side's research
 record is in [docs/STOCKS.md](docs/STOCKS.md).
 
 ```
@@ -152,19 +152,21 @@ powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  #
 ```
 
 The scheduled task starts at 08:45 ET each weekday; Ultralisk exits on holidays and stops at the close
-(including 13:00 early closes); `noise_qqq` checks every 30 minutes from 10:00 and flattens a minute before the close. Logs go to `var/logs/<date>.log`. For analysis, each 5-minute decision
-(prices, scores, targets, orders) is appended to `var/decisions/<date>.jsonl`, and after the close the
-day's orders and fills are read back from Alpaca into `var/fills/<date>.json`, with slippage in bps
+(including 13:00 early closes); `noise_qqq` checks every 30 minutes from 10:00 and flattens a minute before the close. Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
+(prices, scores, targets, orders) is appended to `runs/stocks/decisions/<date>.jsonl`, and after the close the
+day's orders and fills are read back from Alpaca into `runs/stocks/fills/<date>.json`, with slippage in bps
 against the price seen when deciding. The machine must be on and you must
 be logged on; the process runs without a window and keeps Windows awake while it runs. Paper trading runs on Alpaca's default
 $100k account; position sizes are percentages, so results compare in % terms with a $10k account.
 
-All data (history cache, logs, decisions, fills) lives under `var/` in the repo, or wherever
-`ULTRALISK_DATA_DIR` points. Point it outside synced folders such as OneDrive or Dropbox (e.g.
+All data lives under `var/` in the repo, or wherever `ULTRALISK_DATA_DIR` points, in four folders
+(`src/ultralisk/data/paths.py`): `market/` (downloads that can be rebuilt: stock and option caches),
+`captured/` (collected live and not re-downloadable: holdings snapshots, live spread samples; back it up),
+`runs/stocks|options/` (logs, decisions, fills) and `research/`. Paths above are relative to it. Point it outside synced folders such as OneDrive or Dropbox (e.g.
 `C:\UltraliskData`): they upload thousands of cache files and can lock a file while it is written.
 
-Index members come from the SPY and QQQ holdings files, saved daily under `var/` with the sampled
-spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-only toolsets).
+Index members come from the SPY and QQQ holdings files, saved daily under `captured/` with the sampled
+live spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-only toolsets).
 
 ## Layout
 
@@ -174,7 +176,7 @@ src/ultralisk/
   options/     The options side: SPY/QQQ option data cache, strategies, backtester, broker and live runner
   pipeline/    Orchestrator, pre-market state, the Strategy type and shared rules, intraday session, portfolio, noise-boundary momentum rule
   backtest/    Backtest runner, research periods, trial log (plus legacy simulated broker)
-  data/        Data provider protocols, Alpaca live and history providers, index membership, ETF holdings, local store, test dummy
+  data/        Data provider protocols, Alpaca live and history providers, index membership, ETF holdings, data folder layout (paths.py), local store, test dummy
                (plus the legacy event-engine feed)
   core/        Event types (used by the intraday session) and the legacy event engine
   execution/   Alpaca broker adapter (plus the legacy broker interface)

@@ -192,7 +192,7 @@ def test_live_day_trades_the_same_contracts_as_the_backtest_and_exits_before_exp
     call = Contract("QQQ", DAY, "call", 103.0).symbol
     n = _expected_contracts()
     assert broker.tickets == [(OptionOrder(call, n),), (OptionOrder(call, -n),)]
-    records = [json.loads(line) for line in (tmp_path / "options" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
+    records = [json.loads(line) for line in (tmp_path / "runs" / "options" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
     assert records[0]["time"] == _at(10, 0).isoformat() and records[0]["tickets"][0]["order_id"] == "order-1"
     assert any(r["time"] == _at(15, 40).isoformat() and r["tickets"] for r in records)  # the expiry exit
     assert broker.held == {}

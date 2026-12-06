@@ -18,7 +18,9 @@ warnings.filterwarnings("ignore", "Mean of empty slice")  # stocks with no volum
 
 @dataclass
 class Daily:
-    """Daily cache as (days, columns) matrices: adjusted closes, volumes, sampled spreads (bps).
+    """Daily cache as (days, columns) matrices: adjusted closes, volumes, sampled spreads (bps), and
+    adjusted opens (the first 5-minute bar's open, scaled onto the adjusted closes; NaN where the
+    stock traded less than MIN_BAR_COVERAGE of the day).
 
     A column is one security. A symbol with price breaks (price_breaks.csv) gets one column per
     segment: the history before a break moves to a column named "<symbol><<break date>", so no
@@ -33,6 +35,7 @@ class Daily:
     C: np.ndarray
     V: np.ndarray
     S: np.ndarray
+    O: np.ndarray
     breaks: dict[str, list[date]]
 
     def on(self, symbol: str, t: int) -> int | None:
@@ -55,17 +58,26 @@ class Daily:
 
 def load_daily(provider: AlpacaHistoryProvider, end: date) -> Daily:
     all_days = provider.trading_days(date(2015, 1, 1), end)
-    daily = {d: repair_closes(b, _load(provider._cache / "bars5" / f"{d.isoformat()}.json.gz"))
-             for d in all_days if (b := _load(provider._cache / "daily" / f"{d.isoformat()}.json.gz"))}
+    daily, opens = {}, {}
+    for d in all_days:
+        if not (b := _load(provider._cache / "daily" / f"{d.isoformat()}.json.gz")):
+            continue
+        bars5 = _load(provider._cache / "bars5" / f"{d.isoformat()}.json.gz") or {}
+        daily[d] = repair_closes(b, bars5)
+        opens[d] = {s: (row[0][0] if row[0] else next(x[0] for x in row if x)) / next(x[1] for x in reversed(row) if x)
+                    for s, row in bars5.items() if sum(x is not None for x in row) >= MIN_BAR_COVERAGE * len(row)}
     days = sorted(daily)
     symbols = sorted({s for b in daily.values() for s in b})
     col = {s: i for i, s in enumerate(symbols)}
     C = np.full((len(days), len(symbols)), np.nan)
     V = np.full((len(days), len(symbols)), np.nan)
     S = np.full((len(days), len(symbols)), np.nan)
+    O = np.full((len(days), len(symbols)), np.nan)
     for i, d in enumerate(days):
         for s, (c, v) in daily[d].items():
             C[i, col[s]], V[i, col[s]] = c, v
+            if s in opens[d]:
+                O[i, col[s]] = c * opens[d][s]  # open / last 5-minute close, times the adjusted close
         for s, x in (provider._spreads.load(SPREAD_KIND, d) or {}).items():
             if x is not None and s in col:
                 S[i, col[s]] = x
@@ -80,16 +92,16 @@ def load_daily(provider: AlpacaHistoryProvider, end: date) -> Daily:
             start = end
     if extra:
         k = len(symbols)
-        C, V, S = (np.hstack([M, np.full((len(days), len(extra)), np.nan)]) for M in (C, V, S))
+        C, V, S, O = (np.hstack([M, np.full((len(days), len(extra)), np.nan)]) for M in (C, V, S, O))
         for n, (name, s, a, b) in enumerate(extra):
             j, src = k + n, col[s]
-            for M in (C, V, S):
+            for M in (C, V, S, O):
                 M[a:b, j] = M[a:b, src]
                 M[a:b, src] = np.nan
             symbols.append(name)
             ticker.append(s)
             col[name] = j
-    return Daily(days, symbols, ticker, col, C, V, S, breaks)
+    return Daily(days, symbols, ticker, col, C, V, S, O, breaks)
 
 
 def provisional(provider: AlpacaHistoryProvider, data: Daily, t: int, columns: set[int]) -> np.ndarray:

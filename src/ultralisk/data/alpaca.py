@@ -204,5 +204,31 @@ class AlpacaDataProvider:
         return prices
 
 
+    def minute_rows(self, symbol: str, day: date, until: datetime | None = None, live: bool = False) -> list[list[float] | None] | None:
+        """1-minute bars of `day`'s session up to `until` (default: the close), one
+        [open, high, low, close, volume] per minute, None for a minute with no trade; None on a
+        market holiday. Adjusted full-market (SIP) bars, which the free plan serves only when
+        older than 15 minutes; `live=True` reads the IEX feed instead (real time, IEX volume only)."""
+        from alpaca.data.enums import Adjustment, DataFeed
+        from alpaca.data.requests import StockBarsRequest
+        from alpaca.data.timeframe import TimeFrame
+
+        hours = self.market_hours(day)
+        if hours is None:
+            return None
+        market_open, market_close = hours
+        end = min(until, market_close) if until else market_close
+        response = self._data.get_stock_bars(StockBarsRequest(
+            symbol_or_symbols=symbol, timeframe=TimeFrame.Minute, start=market_open, end=end,
+            adjustment=Adjustment.ALL, feed=DataFeed.IEX if live else DataFeed.SIP,
+        ))
+        rows: list[list[float] | None] = [None] * int((end - market_open).total_seconds() // 60)
+        for b in response.data.get(symbol, []):
+            k = int((b.timestamp.astimezone(EASTERN) - market_open).total_seconds() // 60)
+            if 0 <= k < len(rows):
+                rows[k] = [float(b.open), float(b.high), float(b.low), float(b.close), float(b.volume)]
+        return rows
+
+
 def _chunks(items: list[str], size: int) -> list[list[str]]:
     return [items[i:i + size] for i in range(0, len(items), size)]

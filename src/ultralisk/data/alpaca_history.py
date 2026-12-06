@@ -108,6 +108,7 @@ class AlpacaHistoryProvider:
         self._sessions: dict[date, tuple[datetime, datetime]] = {}
         self._days: list[date] = []
         self._daily: dict[date, dict[str, list[float]]] = {}
+        self._minutes: dict[date, dict[str, list]] = {}
 
     @classmethod
     def from_env(cls, root: Path = DEFAULT_DATA_DIR) -> "AlpacaHistoryProvider":
@@ -231,6 +232,13 @@ class AlpacaHistoryProvider:
                     fill[sid] = after
             out.append(DecisionPrices(at=market_open + timedelta(minutes=minute), decide=decide, fill=fill))
         return out
+
+    def minute_rows(self, symbol: str, day: date) -> list[list[float] | None] | None:
+        """One session of cached 1-minute bars for `symbol`: [open, high, low, close, volume] per
+        minute, None for a minute with no trade; None if the day or symbol isn't cached."""
+        if day not in self._minutes:
+            self._minutes = {day: _load(self._cache / MINUTE_BARS_DIR / f"{day.isoformat()}.json.gz") or {}}  # one day kept: ~1.6 MB each
+        return self._minutes[day].get(symbol)
 
     # --- download ---
 

@@ -14,13 +14,14 @@ from pathlib import Path
 from typing import Any
 
 from ultralisk.backtest import periods
+from ultralisk.pipeline.noise import NoiseMomentum
 from ultralisk.pipeline.strategy import Strategy
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TRIALS_PATH = REPO_ROOT / "research" / "trials.jsonl"
 
 
-def strategy_parameters(strategy: Strategy) -> dict[str, Any]:
+def strategy_parameters(strategy: Strategy | NoiseMomentum) -> dict[str, Any]:
     """The strategy's settings, with its signal function by name."""
     out: dict[str, Any] = {}
     for f in fields(strategy):
@@ -33,7 +34,7 @@ def strategy_parameters(strategy: Strategy) -> dict[str, Any]:
 
 def record_trial(
     kind: str,  # "backtest", "ic", or "study" (a signal measured before it is a Strategy)
-    strategy: Strategy | str,  # a study names itself; its parameters go in settings
+    strategy: Strategy | NoiseMomentum | str,  # a study names itself; its parameters go in settings
     start: date,
     end: date,
     settings: dict[str, Any],

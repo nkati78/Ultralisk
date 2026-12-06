@@ -1,0 +1,211 @@
+"""Noise-boundary momentum: the shared rule, the 1-minute backtest, and the live day."""
+
+import json
+import math
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+
+import pytest
+
+from ultralisk.backtest.runner import run_noise_backtest
+from ultralisk.data.alpaca import EASTERN
+from ultralisk.execution.alpaca import AccountSummary, OrderRecord
+from ultralisk.live import run_noise_day
+from ultralisk.pipeline import noise
+from ultralisk.strategies import NOISE_QQQ
+
+DAY = date(2025, 6, 4)  # a Wednesday
+DAYS = [DAY - timedelta(days=n) for n in range(40, -1, -1) if (DAY - timedelta(days=n)).weekday() < 5]
+
+
+def _quiet(open_: float = 100.0, drift: float = 0.5, n: int = 390) -> list[list[float] | None]:
+    """A day drifting steadily from `open_` to `open_ + drift`, 1,000 shares a minute."""
+    return [[p, p, p, p, 1000.0] for p in (open_ + drift * k / (n - 1) for k in range(n))]
+
+
+def _trend(open_: float, to: float, by: int, n: int = 390) -> list[list[float] | None]:
+    """Rises from `open_` to `to` over the first `by` minutes, then stays."""
+    return [[p, p, p, p, 1000.0] for p in (open_ + (to - open_) * min(k, by) / by for k in range(n))]
+
+
+def _at(hour: int, minute: int, day: date = DAY) -> datetime:
+    return datetime.combine(day, time(hour, minute), EASTERN)
+
+
+# --- the rule ---
+
+def test_decide_enters_above_the_upper_band_and_exits_inside_band_or_vwap() -> None:
+    assert noise.decide(0, 101.0, 100.5, 99.5, 100.0, True) == 1
+    assert noise.decide(0, 99.0, 100.5, 99.5, 100.0, True) == -1
+    assert noise.decide(0, 99.0, 100.5, 99.5, 100.0, False) == 0  # long only: no short
+    assert noise.decide(1, 100.4, 100.5, 99.5, 101.0, True) == 0  # back inside the band: exit
+    assert noise.decide(1, 100.8, 100.5, 99.5, 101.0, True) == 1  # below VWAP exits, but above the band re-enters: no trade
+    assert noise.decide(1, 101.2, 100.5, 99.5, 101.0, True) == 1
+    assert noise.decide(1, 99.0, 100.5, 99.5, 100.0, True) == -1  # long to short in one check
+    assert noise.decide(-1, 99.7, 100.5, 99.5, 99.0, True) == 0
+
+
+def test_checks_every_30_minutes_from_10_to_15_30_and_on_early_closes_to_12_30() -> None:
+    full = noise.check_minutes(390, 30)
+    assert full[0] == 29 and full[-1] == 359 and len(full) == 12  # decisions at 10:00 ... 15:30
+    assert noise.check_minutes(210, 30)[-1] == 179  # 12:30 on a 13:00 close
+
+
+def test_premarket_levels_average_moves_from_the_open_and_size_by_volatility() -> None:
+    history = [noise.Session.from_rows(_quiet(100.0 + i, 0.5)) for i in range(15)]
+    levels = noise.premarket_levels(NOISE_QQQ, [s for s in history if s])
+
+    assert levels.sigma[0] == 0.0
+    assert levels.sigma[389] == pytest.approx(sum(0.5 / (101.0 + i) for i in range(14)) / 14)
+    assert levels.prev_close == 114.5
+    assert levels.size == 1.0  # ~1% daily moves: 2% / vol is above the no-leverage cap
+    upper, lower = noise.bands(levels, 115.0, 389)
+    assert upper == pytest.approx(115.0 * (1 + levels.sigma[389])) and lower == pytest.approx(114.5 * (1 - levels.sigma[389]))
+
+
+def test_session_carries_closes_over_minutes_without_trades() -> None:
+    session = noise.Session.from_rows([None, [10.0, 10.0, 10.0, 10.5, 1.0], None, [11.0, 11.0, 11.0, 11.0, 1.0]])
+    assert session is not None and session.open == 10.0 and session.closes == [10.0, 10.5, 10.5, 11.0]
+    assert noise.vwap([None, [9.0, 12.0, 9.0, 9.0, 2.0], [10.0, 10.0, 10.0, 10.0, 1.0]]) == pytest.approx(10.0)
+
+
+# --- backtest ---
+
+class FakeMinuteHistory:
+    def __init__(self, today: list[list[float] | None]) -> None:
+        self.rows = {d: _quiet(100.0) for d in DAYS[:-1]} | {DAYS[-1]: today}
+
+    def trading_days(self, start: date, end: date) -> list[date]:
+        return [d for d in DAYS if start <= d <= end]
+
+    def previous_trading_day(self, day: date) -> date:
+        return DAYS[DAYS.index(day) - 1]
+
+    def prices(self, security_ids: list[str], as_of: date, lookback: int) -> dict[str, list[float]]:
+        return {s: [100.0] * lookback for s in security_ids}
+
+    def spreads(self, security_ids: list[str], as_of: date, lookback: int) -> dict[str, list[float]]:
+        return {s: [2.0] * lookback for s in security_ids}
+
+    def minute_rows(self, symbol: str, day: date) -> list[list[float] | None] | None:
+        return self.rows.get(day)
+
+
+def test_backtest_goes_long_on_a_breakout_and_flattens_at_the_close() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
+    result = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, initial_cash=10_000.0)  # a quiet day, then the breakout
+
+    shares = math.floor(10_000.0 / 103.0)  # bought at 10:00's first trade
+    cost = 2 * shares * 103.0 * 1.0 / 10_000  # half the 2 bps spread each way
+    assert result.daily[-1].fills == 2
+    assert result.daily[-1].nav == pytest.approx(10_000.0 - cost)  # flat price after the entry: only costs
+
+
+def test_backtest_stays_flat_on_a_quiet_day() -> None:
+    result = run_noise_backtest(FakeMinuteHistory(_quiet(100.0, 0.1)), NOISE_QQQ, DAYS[-2], DAY)
+    assert result.daily[-1].fills == 0 and result.daily[-1].nav == 10_000.0
+
+
+# --- live ---
+
+class FakeNoiseProvider(FakeMinuteHistory):
+    """Live view of `today`: bars up to `until`, last trade = the latest bar's close."""
+
+    def __init__(self, today: list[list[float] | None], clock: "Clock") -> None:
+        super().__init__(today)
+        self.clock = clock
+
+    def market_hours(self, day: date) -> tuple[datetime, datetime] | None:
+        return (_at(9, 30, day), _at(16, 0, day)) if day in DAYS else None
+
+    def minute_rows(self, symbol: str, day: date, until: datetime | None = None, live: bool = False) -> list[list[float] | None] | None:
+        rows = self.rows.get(day)
+        if rows is None or until is None:
+            return rows
+        return rows[:int((until - _at(9, 30, day)).total_seconds() // 60)]
+
+    def latest_prices(self, security_ids: list[str]) -> dict[str, float]:
+        k = min(int((self.clock.now() - _at(9, 30)).total_seconds() // 60) - 1, 389)
+        row = self.rows[DAY][k]
+        return {s: row[3] for s in security_ids} if row else {}
+
+
+class Clock:
+    def __init__(self, start: datetime) -> None:
+        self.current = start
+
+    def now(self) -> datetime:
+        return self.current
+
+    def sleep_until(self, at: datetime) -> None:
+        self.current = max(self.current, at)
+
+
+class FakeShortBroker:
+    def __init__(self, provider: FakeNoiseProvider, cash: float = 10_000.0) -> None:
+        self.provider = provider
+        self.cash = cash
+        self.shares: dict[str, float] = {"AAPL": 5.0}  # another strategy's holding: left alone
+        self.orders: list[tuple[str, float]] = []
+
+    def account(self) -> AccountSummary:
+        price = self.provider.latest_prices(["QQQ"]).get("QQQ", 100.0)
+        equity = self.cash + self.shares.get("QQQ", 0.0) * price
+        return AccountSummary(equity=equity, cash=self.cash, buying_power=4 * equity, pattern_day_trader=False)
+
+    def positions(self) -> dict[str, float]:
+        return dict(self.shares)
+
+    def submit(self, security_id: str, quantity: float, allow_short: bool = False) -> str:
+        held = self.shares.get(security_id, 0.0)
+        assert allow_short and held * (held + quantity) >= 0, "an order crossed zero"
+        price = self.provider.latest_prices([security_id])[security_id]
+        self.orders.append((security_id, quantity))
+        self.cash -= quantity * price
+        self.shares[security_id] = held + quantity
+        if not self.shares[security_id]:
+            del self.shares[security_id]
+        return f"order-{len(self.orders)}"
+
+    def cancel_all(self) -> None:
+        pass
+
+    def order_history(self, after: datetime) -> list[OrderRecord]:
+        return []
+
+
+def test_live_day_buys_the_breakout_flattens_before_the_close_and_journals_each_check(tmp_path: Path) -> None:
+    clock = Clock(_at(8, 45))
+    provider = FakeNoiseProvider(_trend(100.0, 103.0, 20), clock)
+    broker = FakeShortBroker(provider)
+
+    run_noise_day(provider, broker, NOISE_QQQ, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
+
+    shares = math.floor(10_000.0 / 103.0)
+    assert broker.orders == [("QQQ", shares), ("QQQ", -shares)]
+    assert broker.shares == {"AAPL": 5.0}
+    records = [json.loads(line) for line in (tmp_path / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
+    assert len(records) == 13 and records[0]["time"] == _at(10, 0).isoformat() and records[0]["new_side"] == 1
+    assert records[-1]["flatten"] and records[-1]["time"] == _at(15, 59).isoformat()
+
+
+def test_live_day_reverses_long_to_short_in_two_orders(tmp_path: Path) -> None:
+    clock = Clock(_at(8, 45))
+    today = _trend(100.0, 103.0, 20)
+    today[59:] = [[96.0, 96.0, 96.0, 96.0, 100_000.0]] * (390 - 59)  # collapses before 10:30
+    provider = FakeNoiseProvider(today, clock)
+    broker = FakeShortBroker(provider)
+
+    run_noise_day(provider, broker, NOISE_QQQ, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
+
+    long_ = math.floor(10_000.0 / 103.0)
+    short = -math.floor((10_000.0 + long_ * (96.0 - 103.0)) / 96.0)
+    assert broker.orders == [("QQQ", long_), ("QQQ", -long_), ("QQQ", short), ("QQQ", -short)]
+
+
+def test_live_day_does_nothing_on_a_holiday(tmp_path: Path) -> None:
+    clock = Clock(datetime.combine(date(2025, 6, 7), time(8, 45), EASTERN))  # a Saturday
+    provider = FakeNoiseProvider(_quiet(), clock)
+    broker = FakeShortBroker(provider)
+    run_noise_day(provider, broker, NOISE_QQQ, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
+    assert broker.orders == []

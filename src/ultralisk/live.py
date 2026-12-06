@@ -4,6 +4,11 @@
     python -m ultralisk.live --dry-run  # decide and log orders, send nothing
     python -m ultralisk.live --strategy NAME  # trade another registered strategy
 
+A noise-momentum strategy (pipeline/noise.py, e.g. noise_qqq) runs its own day: pre-market noise
+bands from the previous sessions' 1-minute bars, a check every 30 minutes from 10:00, whole-share
+market orders (long or short) on the strategy's ETF only, and a flattening order one minute
+before the close. Other holdings in the account are left alone.
+
 It exits on market holidays, runs the pre-market pipeline, then every 5 minutes from the open
 until 5 minutes before the close (13:00 on early-close days): reads positions and equity back
 from Alpaca (the broker is the source of truth), polls live prices, decides with the same code
@@ -31,6 +36,7 @@ from ultralisk.data.alpaca import EASTERN, AlpacaCredentials, AlpacaDataProvider
 from ultralisk.data.base import DataProvider
 from ultralisk.data.store import DEFAULT_DATA_DIR, LocalStore
 from ultralisk.execution.alpaca import AccountSummary, AlpacaBroker, OrderRecord
+from ultralisk.pipeline import noise
 from ultralisk.pipeline.intraday import decide_orders
 from ultralisk.pipeline.state import PipelineState
 from ultralisk.pipeline.strategy import Strategy, build_premarket_pipeline
@@ -47,12 +53,22 @@ class LiveDataProvider(DataProvider, Protocol):
     def latest_prices(self, security_ids: list[str]) -> dict[str, float]: ...
 
 
+class NoiseLiveProvider(Protocol):
+    def market_hours(self, day: date) -> tuple[datetime, datetime] | None: ...
+
+    def trading_days(self, start: date, end: date) -> list[date]: ...
+
+    def latest_prices(self, security_ids: list[str]) -> dict[str, float]: ...
+
+    def minute_rows(self, symbol: str, day: date, until: datetime | None = None, live: bool = False) -> list[list[float] | None] | None: ...
+
+
 class Broker(Protocol):
     def account(self) -> AccountSummary: ...
 
     def positions(self) -> dict[str, float]: ...
 
-    def submit(self, security_id: str, quantity: float) -> str: ...
+    def submit(self, security_id: str, quantity: float, allow_short: bool = False) -> str: ...
 
     def cancel_all(self) -> None: ...
 
@@ -117,6 +133,140 @@ def run_trading_day(
         )
     account = broker.account()
     log.info("close: equity %.2f, cash %.2f, positions %s", account.equity, account.cash, broker.positions())
+
+
+FLATTEN_BEFORE_CLOSE = timedelta(minutes=1)
+SIP_DELAY = timedelta(minutes=16)  # the free plan serves full-market bars once they are 15 minutes old
+FLAT_WAIT_SECONDS = 10  # after closing a position, how long to wait for the fill before opening the other side
+
+
+def run_noise_day(
+    provider: NoiseLiveProvider,
+    broker: Broker,
+    strategy: noise.NoiseMomentum,
+    now: Callable[[], datetime] = lambda: datetime.now(EASTERN),
+    sleep_until: Callable[[datetime], None] | None = None,
+    dry_run: bool = False,
+    data_dir: Path = DEFAULT_DATA_DIR,
+    pause: Callable[[float], None] = time.sleep,
+) -> None:
+    """One day of noise-boundary momentum on `strategy.symbol`, with the backtest's rule
+    (`run_noise_backtest`). Decides on the latest IEX trade and the IEX VWAP so far; the day's open
+    is the first full-market trade. The position is read back from the broker at every check."""
+    sleep_until = sleep_until or (lambda at: _sleep_until(at, now))
+    today = now().astimezone(EASTERN).date()
+    hours = provider.market_hours(today)
+    if hours is None:
+        log.info("market closed on %s; nothing to do", today)
+        return
+    market_open, market_close = hours
+    journal = data_dir / "decisions" / f"{today.isoformat()}.jsonl"
+    sym = strategy.symbol
+
+    days = provider.trading_days(today - timedelta(days=strategy.history_days * 2 + 14), today - timedelta(days=1))[-strategy.history_days:]
+    history = [s for d in days if (rows := provider.minute_rows(sym, d)) and (s := noise.Session.from_rows(rows))]
+    levels = noise.premarket_levels(strategy, history)
+    log.info("pre-market (%s): %s previous close %.2f, daily vol %.2f%%, size %.2f of equity",
+             strategy.name, sym, levels.prev_close, levels.daily_vol * 100, levels.size)
+
+    session_minutes = int((market_close - market_open).total_seconds() // 60)
+    day_open: float | None = None
+    for k in noise.check_minutes(session_minutes, strategy.check_minutes):
+        at = market_open + timedelta(minutes=k + 1)
+        if at < now() - timedelta(minutes=1):
+            continue  # started late: skip checks already missed
+        sleep_until(at)
+        if day_open is None:
+            first = provider.minute_rows(sym, today, until=min(at - SIP_DELAY, market_open + timedelta(minutes=1))) if at - SIP_DELAY > market_open else None
+            if not first or not any(first):
+                first = provider.minute_rows(sym, today, until=at, live=True)
+            day_open = next((r[0] for r in first or [] if r), None)
+        _noise_check(provider, broker, strategy, levels, day_open, k, at, dry_run, journal, pause)
+
+    sleep_until(market_close - FLATTEN_BEFORE_CLOSE)
+    _noise_flatten(broker, strategy, dry_run, now(), journal)
+    sleep_until(market_close)
+    if not dry_run:
+        broker.cancel_all()
+        fills = [f for f in reconcile_fills(broker.order_history(market_open), journal) if f["symbol"] == sym]
+        LocalStore(data_dir).save("fills", today, fills)
+        slippage = [f["slippage_bps"] for f in fills if f["slippage_bps"] is not None]
+        log.info("fills: %d of %d orders filled, mean slippage %s bps", sum(1 for f in fills if f["filled_quantity"] > 0), len(fills),
+                 f"{sum(slippage) / len(slippage):.2f}" if slippage else "n/a")
+    account = broker.account()
+    log.info("close: equity %.2f, cash %.2f, positions %s", account.equity, account.cash, broker.positions())
+
+
+def _noise_check(
+    provider: NoiseLiveProvider,
+    broker: Broker,
+    strategy: noise.NoiseMomentum,
+    levels: noise.NoiseLevels,
+    day_open: float | None,
+    k: int,
+    at: datetime,
+    dry_run: bool,
+    journal: Path,
+    pause: Callable[[float], None],
+) -> None:
+    sym = strategy.symbol
+    if not dry_run:
+        broker.cancel_all()
+    held = broker.positions().get(sym, 0.0)
+    equity = broker.account().equity
+    price = provider.latest_prices([sym]).get(sym)
+    rows = provider.minute_rows(sym, at.date(), until=at, live=True) or []
+    record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "equity": equity, "held": held, "price": price, "open": day_open}
+    if price is None or day_open is None:
+        log.warning("no live price or open for %s; skipping this check", sym)
+        _append(journal, {**record, "skipped": "no live price" if price is None else "no open"})
+        return
+    vwap = noise.vwap(rows) or price
+    upper, lower = noise.bands(levels, day_open, k)
+    side = (held > 0) - (held < 0)
+    new = noise.decide(side, price, upper, lower, vwap, strategy.long_short)
+    record |= {"vwap": vwap, "upper": upper, "lower": lower, "side": side, "new_side": new, "orders": []}
+    if new != side:
+        target = noise.target_shares(new, levels.size, equity, price)
+        steps = [-held, target] if held and target and (held > 0) != (target > 0) else [target - held]  # never cross zero in one order
+        for n, quantity in enumerate(q for q in steps if q):
+            if n and not dry_run:
+                _wait_flat(broker, sym, pause)
+            record["orders"].append(_send(broker, sym, quantity, price, dry_run))
+    _append(journal, record)
+
+
+def _noise_flatten(broker: Broker, strategy: noise.NoiseMomentum, dry_run: bool, at: datetime, journal: Path) -> None:
+    """Close the ETF position a minute before the close, at the market."""
+    if not dry_run:
+        broker.cancel_all()
+    held = broker.positions().get(strategy.symbol, 0.0)
+    record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "held": held, "flatten": True, "orders": []}
+    if held:
+        record["orders"].append(_send(broker, strategy.symbol, -held, None, dry_run))
+    _append(journal, record)
+
+
+def _send(broker: Broker, sym: str, quantity: float, price: float | None, dry_run: bool) -> dict[str, Any]:
+    entry: dict[str, Any] = {"symbol": sym, "quantity": quantity, "price": price, "order_id": None}
+    if dry_run:
+        log.info("dry run: would %s %s %s", "buy" if quantity > 0 else "sell", abs(quantity), sym)
+        return entry
+    try:
+        entry["order_id"] = broker.submit(sym, quantity, allow_short=True)
+        log.info("%s %s %s (order %s)", "bought" if quantity > 0 else "sold", abs(quantity), sym, entry["order_id"])
+    except Exception as e:
+        entry["error"] = str(e)
+        log.exception("order failed: %s %s", sym, quantity)
+    return entry
+
+
+def _wait_flat(broker: Broker, sym: str, pause: Callable[[float], None]) -> None:
+    for _ in range(FLAT_WAIT_SECONDS):
+        if not broker.positions().get(sym):
+            return
+        pause(1)
+    log.warning("%s position not closed after %d s; sending the opening order anyway", sym, FLAT_WAIT_SECONDS)
 
 
 def reconcile_fills(orders: list[OrderRecord], journal: Path) -> list[dict[str, Any]]:
@@ -231,7 +381,11 @@ def main(argv: list[str] | None = None) -> int:
     mode = "paper" if AlpacaCredentials.from_env().paper else "LIVE MONEY"
     log.info("starting: %s account, %s, strategy %s", mode, "dry run" if args.dry_run else "trading", args.strategy)
     try:
-        run_trading_day(AlpacaDataProvider.from_env(), AlpacaBroker.from_env(), strategies.STRATEGIES[args.strategy], dry_run=args.dry_run)
+        strategy = strategies.STRATEGIES[args.strategy]
+        if isinstance(strategy, noise.NoiseMomentum):
+            run_noise_day(AlpacaDataProvider.from_env(), AlpacaBroker.from_env(), strategy, dry_run=args.dry_run)
+        else:
+            run_trading_day(AlpacaDataProvider.from_env(), AlpacaBroker.from_env(), strategy, dry_run=args.dry_run)
     except Exception:
         log.exception("trading day aborted")
         return 1  # non-zero lets the scheduler restart it; positions are read back from Alpaca

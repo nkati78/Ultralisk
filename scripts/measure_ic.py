@@ -18,7 +18,7 @@ from statistics import mean, stdev
 from ultralisk import strategies
 from ultralisk.backtest import periods, trials
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
-from ultralisk.pipeline.strategy import ADV_DAYS, LOOKBACK_DAYS, combine, returns, screen_failure
+from ultralisk.pipeline.strategy import ADV_DAYS, LOOKBACK_DAYS, Strategy, combine, returns, screen_failure
 
 HORIZONS = (1, 5, 20)
 
@@ -47,7 +47,7 @@ def rank_corr(xs: list[float], ys: list[float]) -> float:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("period", nargs="?", default="in_sample", choices=["in_sample", "validation", "holdout"])
-    parser.add_argument("--strategy", choices=sorted(strategies.STRATEGIES), default=strategies.LIVE_STRATEGY)
+    parser.add_argument("--strategy", choices=sorted(n for n, s in strategies.STRATEGIES.items() if isinstance(s, Strategy)), default=strategies.LIVE_STRATEGY)
     parser.add_argument("--spread", action="store_true", help="also apply the spread screen (needs cached spreads)")
     args = parser.parse_args()
     strategy = strategies.STRATEGIES[args.strategy]

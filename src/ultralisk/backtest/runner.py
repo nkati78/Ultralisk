@@ -1,9 +1,10 @@
 import math
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from statistics import mean, stdev
 
-from ultralisk.data.base import BacktestDataProvider
+from ultralisk.data.base import BacktestDataProvider, MinuteDataProvider
+from ultralisk.pipeline import noise
 from ultralisk.pipeline.intraday import decide_orders
 from ultralisk.pipeline.portfolio import Portfolio
 from ultralisk.pipeline.state import PipelineState
@@ -86,14 +87,81 @@ def run_backtest(
         ))
         nav = new_nav
 
-    return BacktestResult(daily=daily, summary=_summarize(daily, initial_cash))
+    return BacktestResult(daily=daily, summary=summarize(daily, initial_cash))
+
+
+def run_noise_backtest(
+    provider: MinuteDataProvider,
+    strategy: noise.NoiseMomentum,
+    start: date,
+    end: date,
+    cost_bps: float | None = None,  # None: half the ETF's 20-day average quoted spread per trade
+    initial_cash: float = 10_000.0,
+    benchmark: str | None = None,
+) -> BacktestResult:
+    """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
+    close of the minute before it and fills at the first trade after it (the next minute's open),
+    in whole shares sized from equity at the fill; anything held is sold or bought back at the
+    first trade of the session's last minute (live flattens one minute before the close)."""
+    nav = initial_cash
+    daily: list[DailyRecord] = []
+    history: list[noise.Session] = []
+    warmup = provider.trading_days(start - timedelta(days=strategy.history_days * 2 + 14), start - timedelta(days=1))
+    for day in warmup[-strategy.history_days:] + provider.trading_days(start, end):
+        rows = provider.minute_rows(strategy.symbol, day)
+        session = noise.Session.from_rows(rows) if rows else None
+        if day < start or len(history) < strategy.history_days or session is None or rows is None:
+            if session is not None:
+                history.append(session)
+            continue
+        levels = noise.premarket_levels(strategy, history[-strategy.history_days:])
+        if cost_bps is None:
+            spreads = provider.spreads([strategy.symbol], provider.previous_trading_day(day), ADV_DAYS)[strategy.symbol]
+            cost = half_spread_bps(spreads) if spreads else 0.0
+        else:
+            cost = cost_bps
+        # First trade at or after each minute's start: where an order sent at that time fills.
+        fills: list[float | None] = [None] * len(rows)
+        for k in range(len(rows) - 1, -1, -1):
+            fills[k] = rows[k][0] if rows[k] else (fills[k + 1] if k + 1 < len(rows) else None)
+
+        cash, shares, traded, n_fills = nav, 0, 0.0, 0
+
+        def trade(quantity: int, price: float) -> None:
+            nonlocal cash, shares, traded, n_fills
+            cash -= quantity * price + abs(quantity) * price * cost / 10_000
+            shares += quantity
+            traded += abs(quantity) * price
+            n_fills += 1
+
+        for k in noise.check_minutes(len(rows), strategy.check_minutes):
+            price, fill = session.closes[k], fills[k + 1]
+            if fill is None:
+                break
+            upper, lower = noise.bands(levels, session.open, k)
+            side = (shares > 0) - (shares < 0)
+            new = noise.decide(side, price, upper, lower, noise.vwap(rows[:k + 1]) or price, strategy.long_short)
+            if new != side:
+                target = noise.target_shares(new, levels.size, cash + shares * fill, fill)
+                if target != shares:
+                    trade(target - shares, fill)
+        if shares:
+            trade(-shares, fills[-1] or session.close)
+        daily.append(DailyRecord(
+            day=day, nav=cash, daily_return=cash / nav - 1, turnover=traded / nav,
+            gross_exposure=0.0, net_exposure=0.0, fills=n_fills,  # flat at every close
+            benchmark_return=_daily_return(provider.prices([benchmark], day, 2)[benchmark]) if benchmark else None,
+        ))
+        nav = cash
+        history.append(session)
+    return BacktestResult(daily=daily, summary=summarize(daily, initial_cash))
 
 
 def _daily_return(closes: list[float]) -> float:
     return closes[-1] / closes[-2] - 1 if len(closes) == 2 else 0.0
 
 
-def _summarize(daily: list[DailyRecord], initial_cash: float) -> dict[str, float]:
+def summarize(daily: list[DailyRecord], initial_cash: float) -> dict[str, float]:
     rets = [d.daily_return for d in daily]
     annual_return = mean(rets) * TRADING_DAYS_PER_YEAR
     annual_vol = stdev(rets) * math.sqrt(TRADING_DAYS_PER_YEAR)

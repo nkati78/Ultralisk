@@ -6,6 +6,7 @@ or tested on validation/holdout data in place: copy it under a new name, so ever
 research/trials.jsonl still names exactly what was run.
 """
 
+from ultralisk.pipeline.noise import NoiseMomentum
 from ultralisk.pipeline.strategy import Strategy
 
 
@@ -38,6 +39,19 @@ REBOUND = Strategy(
     min_trade_usd=100.0,
 )
 
-STRATEGIES: dict[str, Strategy] = {s.name: s for s in [REBOUND]}
+# Passed in-sample (trials 11, 14) and its one look at validation, 2025 (trial 15).
+NOISE_QQQ = NoiseMomentum(
+    name="noise_qqq",
+    description="Noise-boundary momentum on QQQ, long and short, checked every 30 minutes, flat at the close.",
+    symbol="QQQ",
+    band_days=14,
+    check_minutes=30,
+    long_short=True,
+    target_vol=0.02,
+    vol_days=14,
+    max_leverage=1.0,  # no leverage
+)
+
+STRATEGIES: dict[str, Strategy | NoiseMomentum] = {s.name: s for s in [REBOUND, NOISE_QQQ]}
 
 LIVE_STRATEGY = REBOUND.name  # what the scheduled live run trades

@@ -61,3 +61,19 @@ class BacktestDataProvider(DataProvider, Protocol):
         5 minutes before the close (the live schedule). Securities with no trade yet that day are
         left out."""
         ...
+
+class MinuteDataProvider(Protocol):
+    """What single-ETF intraday strategies (pipeline/noise.py) need from a data source."""
+
+    def trading_days(self, start: date, end: date) -> list[date]: ...
+
+    def previous_trading_day(self, day: date) -> date: ...
+
+    def prices(self, security_ids: list[str], as_of: date, lookback: int) -> dict[str, list[float]]: ...
+
+    def spreads(self, security_ids: list[str], as_of: date, lookback: int) -> dict[str, list[float]]: ...
+
+    def minute_rows(self, symbol: str, day: date) -> list[list[float] | None] | None:
+        """A past session's 1-minute bars, [open, high, low, close, volume] per minute of the
+        session, None for a minute with no trade; None if there is no data for the day."""
+        ...

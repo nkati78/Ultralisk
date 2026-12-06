@@ -59,17 +59,18 @@ class AlpacaBroker:
         """Shares held per symbol."""
         return {p.symbol: float(p.qty) for p in self._client.get_all_positions()}
 
-    def submit(self, security_id: str, quantity: float) -> str:
+    def submit(self, security_id: str, quantity: float, allow_short: bool = False) -> str:
         """Market order for `quantity` shares (negative = sell), good for the day. Fractional
-        quantities are allowed. Returns the broker's order id.
+        quantities are allowed (whole shares only for short sales). Returns the broker's order id.
 
-        Long-only: a sell larger than the shares held raises ValueError, because in a margin
-        account the broker would otherwise open a short position.
+        Unless `allow_short`, a sell larger than the shares held raises ValueError, because in a
+        margin account the broker would otherwise open a short position. An order may not cross
+        zero (long to short or back): close first, then open.
         """
         from alpaca.trading.enums import OrderSide, TimeInForce
         from alpaca.trading.requests import MarketOrderRequest
 
-        if quantity < 0 and -quantity > self.positions().get(security_id, 0.0) + 1e-9:
+        if not allow_short and quantity < 0 and -quantity > self.positions().get(security_id, 0.0) + 1e-9:
             raise ValueError(f"sell of {-quantity} {security_id} exceeds holding; short selling is not allowed")
         order = self._client.submit_order(MarketOrderRequest(
             symbol=security_id,

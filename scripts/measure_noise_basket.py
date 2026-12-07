@@ -116,7 +116,7 @@ def main() -> None:
         for d, x in zip(days, r):
             years[d.year] = years.get(d.year, 0.0) + x
         out = nav_stats(np.concatenate([[1.0], np.cumprod(1 + r)])) | {
-            "net_bps_per_day": float(r.mean() * 1e4), "t": t_stat(r), "years_positive": sum(v > 0 for v in years.values()), "years": len(years)}
+            "net_bps_per_day": float(r.mean() * 1e4), "t": t_stat(r), "years_positive": int(sum(v > 0 for v in years.values())), "years": len(years)}
         if show:
             print(f"{name:>10} {out['sharpe']:>6.2f} {out['t']:>5.1f} {out['net_bps_per_day']:>+7.2f} {out['annual_return']:>7.1%} "
                   f"{out['max_drawdown']:>7.1%} {out['years_positive']:>3}/{out['years']}")

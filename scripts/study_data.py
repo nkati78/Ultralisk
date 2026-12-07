@@ -167,3 +167,20 @@ def returns_by_year(days: list[date], nav: np.ndarray) -> dict[int, float]:
         y = days[k].year
         out[y] = (1 + out.get(y, 0.0)) * nav[k] / nav[k - 1] - 1
     return out
+
+
+MARGIN_RATE = 0.06  # a year, on money borrowed overnight (Alpaca's margin rates were ~6-7% in 2024)
+INTRADAY_LEVERAGE, OVERNIGHT_LEVERAGE = 4.0, 2.0  # Reg T buying power: 4x intraday (day trader), 2x overnight
+
+
+def at_volatility(returns: np.ndarray, overnight: np.ndarray, target_vol: float) -> dict[str, float]:
+    """A strategy's daily returns scaled to `target_vol` (annual), as if traded with margin: the
+    scale k = target / its own volatility, capped by Reg T buying power (4x if it holds nothing
+    overnight, else 2x); money borrowed overnight (k x overnight exposure above 1) pays MARGIN_RATE.
+    `overnight` is each day's exposure held into the next session, as a fraction of equity. Returns
+    nav_stats of the scaled series plus the scale used."""
+    vol = float(returns.std() * np.sqrt(252))
+    cap = INTRADAY_LEVERAGE if not np.any(overnight > 0) else OVERNIGHT_LEVERAGE
+    k = min(target_vol / vol, cap) if vol > 0 else 1.0
+    scaled = k * returns - np.maximum(k * overnight - 1, 0) * MARGIN_RATE / 252
+    return nav_stats(np.concatenate([[1.0], np.cumprod(1 + scaled)])) | {"scale": k}

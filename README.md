@@ -60,7 +60,7 @@ resumable), then run as often as you like:
 
 ```
 python -m ultralisk.backtest download --start 2016-04-01 --end 2026-12-01 --workers 4
-python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01 --workers 4   # optional: 1-minute bars for research (~4 GB), kept separately in market/stocks/bars1
+python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01 --workers 4   # optional: 1-minute bars for research (~4 GB: index members, SPY, QQQ and 15 more liquid ETFs), kept separately in market/stocks/bars1
 python -m ultralisk.backtest run --start 2021-12-01 --end 2024-12-31 --strategy rebound --interval 60 --cash 10000
 python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
 python -m ultralisk.backtest run --start 2016-04-01 --end 2024-12-31 --strategy noise_qqq --cash 100000   # needs the 1-minute bars

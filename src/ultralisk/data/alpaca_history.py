@@ -38,6 +38,9 @@ from ultralisk.pipeline.strategy import ADV_DAYS, LOOKBACK_DAYS
 BAR_MINUTES = 5
 MINUTE_BARS_DIR = "bars1"
 MINUTE_ETFS = ("SPY", "QQQ")  # index ETFs in the 1-minute bars: market reference and single-asset research
+# More liquid ETFs with 1-minute bars since before 2016, for testing single-asset rules beyond SPY/QQQ:
+# small caps, the Dow, Treasuries, gold, developed and emerging markets, the nine original sector SPDRs.
+BASKET_ETFS = ("IWM", "DIA", "TLT", "GLD", "EFA", "EEM", "XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY")
 # 3 of the live sample times, so backtest costs are defined like live costs at a quarter of the download.
 SPREAD_TIMES = (time(9, 45), time(12, 45), time(15, 45))
 SPREAD_KIND = "spreads"
@@ -282,23 +285,38 @@ class AlpacaHistoryProvider:
 
     def download_minute_bars(self, start: date, end: date, workers: int = 4) -> None:
         """Fill market/stocks/bars1 with 1-minute bars from `start` to `end`, for the same symbols per day
-        as the 5-minute bars (that day's and the previous day's members) plus MINUTE_ETFS, then sample
-        the ETFs' spreads (members' spreads come from `download`) into the spread history.
-        Independent of `download`; resumable: days already cached are skipped."""
+        as the 5-minute bars (that day's and the previous day's members) plus MINUTE_ETFS and
+        BASKET_ETFS, then sample the ETFs' spreads (members' spreads come from `download`) into the
+        spread history. Independent of `download`; resumable: a cached day is only topped up with any
+        ETF it lacks (files from before BASKET_ETFS existed)."""
+        etfs = (*MINUTE_ETFS, *BASKET_ETFS)
         days = self.trading_days(start, end)
         before = self.trading_days(days[0] - timedelta(days=10), days[-1])
         previous = {d: before[i - 1] for i, d in enumerate(before) if i > 0}
         members = {d: {s for index in ("SPX", "NDX") for s in self.index_constituents(index, d)} for d in before}
-        todo = [d for d in days if not (self._cache / MINUTE_BARS_DIR / f"{d.isoformat()}.json.gz").exists()]
-        self._log(f"1-minute bars: {len(todo)} of {len(days)} days to download")
+        new = [d for d in days if not (self._cache / MINUTE_BARS_DIR / f"{d.isoformat()}.json.gz").exists()]
+        self._log(f"1-minute bars: {len(new)} of {len(days)} days to download")
         self._parallel(
-            todo, lambda d: self._download_minute_bars(sorted(members[d] | members[previous[d]] | set(MINUTE_ETFS)), d), "1-minute bars", workers
+            new, lambda d: self._download_minute_bars(sorted(members[d] | members[previous[d]] | set(etfs)), d), "1-minute bars", workers
         )
-        etf_days = [d for d in days if set(MINUTE_ETFS) - set(self._spreads.load(SPREAD_KIND, d) or {})]
+        self._log("1-minute bars: checking cached days for missing ETFs")
+        self._parallel([d for d in days if d not in new], lambda d: self._add_minute_bars(list(etfs), d), "1-minute ETF top-up", workers)
+        etf_days = [d for d in days if set(etfs) - set(self._spreads.load(SPREAD_KIND, d) or {})]
         self._log(f"ETF spreads: {len(etf_days)} days to sample")
-        self._parallel(etf_days, lambda d: self.spreads(list(MINUTE_ETFS), d, 1), "ETF spreads", workers)
+        self._parallel(etf_days, lambda d: self.spreads(list(etfs), d, 1), "ETF spreads", workers)
+
+    def _add_minute_bars(self, symbols: list[str], day: date) -> None:
+        """Add to a cached day's 1-minute bars any of `symbols` it lacks."""
+        path = self._cache / MINUTE_BARS_DIR / f"{day.isoformat()}.json.gz"
+        rows = _load(path) or {}
+        if missing := [s for s in symbols if s not in rows]:
+            rows |= {s: [] for s in missing} | self._fetch_minute_bars(missing, day)  # [] = no trades that day, don't ask again
+            _save(path, rows)
 
     def _download_minute_bars(self, symbols: list[str], day: date) -> None:
+        _save(self._cache / MINUTE_BARS_DIR / f"{day.isoformat()}.json.gz", self._fetch_minute_bars(symbols, day))
+
+    def _fetch_minute_bars(self, symbols: list[str], day: date) -> dict[str, list[list[float] | None]]:
         """One day of 1-minute bars: per symbol, one [open, high, low, close, volume] per minute of
         the session, None for a minute with no trade."""
         from alpaca.data.enums import Adjustment, DataFeed
@@ -320,7 +338,7 @@ class AlpacaHistoryProvider:
                     if 0 <= k < n:
                         row[k] = [round(float(b.open), 4), round(float(b.high), 4), round(float(b.low), 4), round(float(b.close), 4), float(b.volume)]
                 rows[sid] = row
-        _save(self._cache / MINUTE_BARS_DIR / f"{day.isoformat()}.json.gz", rows)
+        return rows
 
     def _download_daily(self, symbols: list[str], days: list[date]) -> None:
         missing = [d for d in days if not (self._cache / "daily" / f"{d.isoformat()}.json.gz").exists()]

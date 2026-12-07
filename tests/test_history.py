@@ -13,7 +13,7 @@ import pytest
 
 from ultralisk.backtest.runner import run_backtest
 from ultralisk.data.alpaca import EASTERN
-from ultralisk.data.alpaca_history import SPREAD_KIND, AlpacaHistoryProvider
+from ultralisk.data.alpaca_history import BASKET_ETFS, SPREAD_KIND, AlpacaHistoryProvider
 from ultralisk.data.membership import IndexChange, IndexHistory, parse_changes_wikitext
 from ultralisk.strategies import REBOUND
 
@@ -167,12 +167,26 @@ def test_minute_bars_download_into_their_own_folder(tmp_path: Path) -> None:
 
     with gzip.open(tmp_path / "market" / "stocks" / "bars1" / f"{DAYS[41].isoformat()}.json.gz", "rt") as f:
         bars = json.load(f)
-    assert set(bars) == {"AAA", "BBB", "CCC", "SPY", "QQQ"}
+    assert set(bars) == {"AAA", "BBB", "CCC", "SPY", "QQQ", *BASKET_ETFS}
     assert len(bars["AAA"]) == 390
     assert bars["AAA"][2] == pytest.approx([101.99, 102.02, 101.98, 102.0, 1000.0])
     assert bars["BBB"][59] is None and bars["BBB"][60] is not None
     assert not {"bars5", "daily"} & {p.name for p in (tmp_path / "market" / "stocks").iterdir()}  # no other bars written
     assert provider.spreads(["SPY", "QQQ"], DAYS[41], 2) == {"SPY": pytest.approx([2.0] * 2), "QQQ": pytest.approx([2.0] * 2)}
+
+
+def test_minute_bars_download_tops_up_cached_days_with_missing_etfs(tmp_path: Path) -> None:
+    path = tmp_path / "market" / "stocks" / "bars1" / f"{DAYS[41].isoformat()}.json.gz"
+    path.parent.mkdir(parents=True)
+    with gzip.open(path, "wt") as f:
+        json.dump({"AAA": [[1.0, 1.0, 1.0, 1.0, 1.0]], "SPY": [[2.0, 2.0, 2.0, 2.0, 2.0]]}, f)
+    data = FakeData()
+    _provider(tmp_path, data).download_minute_bars(DAYS[41], DAYS[41], workers=1)
+
+    with gzip.open(path, "rt") as f:
+        bars = json.load(f)
+    assert bars["AAA"] == [[1.0, 1.0, 1.0, 1.0, 1.0]] and bars["SPY"] == [[2.0, 2.0, 2.0, 2.0, 2.0]]  # cached rows kept
+    assert set(bars) == {"AAA", "SPY", "QQQ", *BASKET_ETFS} and len(bars["IWM"]) == 390
 
 
 def test_decisions_use_the_last_trade_before_and_fill_at_the_first_trade_after(tmp_path: Path) -> None:

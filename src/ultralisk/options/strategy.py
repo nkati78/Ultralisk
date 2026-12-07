@@ -47,12 +47,20 @@ class MarketView(Protocol):
 
 
 class OptionStrategy(Protocol):
-    name: str
-    description: str
-    underlyings: tuple[str, ...]
-    check_minutes: int
-    history_days: int  # previous sessions `premarket` needs
-    flat_at_close: bool
+    @property
+    def name(self) -> str: ...
+    @property
+    def description(self) -> str: ...
+    @property
+    def underlyings(self) -> tuple[str, ...]: ...
+    @property
+    def check_minutes(self) -> int: ...
+    @property
+    def history_days(self) -> int:
+        """Previous sessions `premarket` needs."""
+        ...
+    @property
+    def flat_at_close(self) -> bool: ...
 
     def premarket(self, history: dict[str, list[Session]]) -> Any:
         """Prepare the day from each underlying's previous sessions (raw prices), oldest first."""

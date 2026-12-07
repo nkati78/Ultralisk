@@ -4,7 +4,7 @@ Quant trading system for systematic strategies on stocks/ETFs and on SPY/QQQ opt
 
 A strategy is `(asset universe, signals, signal combination, objective, constraints)`. Strategies are
 named and registered in `src/ultralisk/strategies.py`; backtests, IC measurement and live trading each
-take `--strategy NAME` (default: `noise_qqq_overnight`, noise-boundary momentum on QQQ during the day plus QQQ held
+take `--strategy NAME` (default: `tidewater`, noise-boundary momentum on QQQ during the day plus QQQ held
 overnight, on paper from Dec 2026; `noise_qqq`, the same without the overnight hold; `rebound`, long-only 5-day reversal, traded on paper in Dec 2026 and is retired). To try
 an idea, add a new `Strategy` (or `NoiseMomentum`) under a new name rather than editing one that has been traded or tested.
 See [docs/VISION.md](docs/VISION.md) for the target design.
@@ -40,14 +40,14 @@ universe -> symbology -> market_data -> screen -> ┬ cost_model
 
 Sizing assumes a ~$10k margin account: no leverage, sale proceeds reusable immediately, no new orders below the $2,000 margin minimum.
 
-### `noise_qqq_overnight`: the strategy on paper
+### `tidewater`: the strategy on paper
 
 A different kind of day for one ETF (QQQ), long or short (`src/ultralisk/pipeline/noise.py`):
 
 1. Pre-market: from the previous 14 sessions' 1-minute bars, the average move from the open at each minute (the "noise area"); the size is min(1, 2% / the last 14 days' daily volatility) of equity.
 2. Every 30 minutes from 10:00: buy if the price is above max(open, yesterday's close) × (1 + noise), sell short if below min(...) × (1 − noise); exit a long below max(upper band, VWAP), a short above min(lower band, VWAP). Whole shares.
-3. One minute before the close, go flat (`noise_qqq`), or for `noise_qqq_overnight` buy QQQ worth 100% of equity (whole shares, one order for the difference).
-4. `noise_qqq_overnight` only: at 09:30 the next day, sell that overnight hold at the market.
+3. One minute before the close, go flat (`noise_qqq`), or for `tidewater` buy QQQ worth 100% of equity (whole shares, one order for the difference).
+4. `tidewater` only: at 09:30 the next day, sell that overnight hold at the market.
 
 It only trades its ETF; other holdings in the account are left alone.
 
@@ -146,14 +146,14 @@ process stops, positions stay at Alpaca and are read back on restart.
 ```
 python -m ultralisk.live --dry-run     # one day: decide and log orders, send nothing
 python -m ultralisk.live               # one day: trade (paper unless ALPACA_PAPER_TRADE=false)
-python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: noise_qqq_overnight)
+python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: tidewater)
 
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          # run every weekday
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  # stop scheduling
 ```
 
 The scheduled task starts at 08:45 ET each weekday; Ultralisk exits on holidays and stops at the close
-(including 13:00 early closes); `noise_qqq_overnight` sells last night's QQQ at 09:30, checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close. Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
+(including 13:00 early closes); `tidewater` sells last night's QQQ at 09:30, checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close. Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
 (prices, scores, targets, orders) is appended to `runs/stocks/decisions/<date>.jsonl`, and after the close the
 day's orders and fills are read back from Alpaca into `runs/stocks/fills/<date>.json`, with slippage in bps
 against the price seen when deciding. The machine must be on and you must
@@ -173,7 +173,7 @@ live spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, re
 
 ```
 src/ultralisk/
-  strategies.py  Named stock/ETF strategies (signals and parameters); the live one is noise_qqq_overnight
+  strategies.py  Named stock/ETF strategies (signals and parameters); the live one is tidewater
   options/     The options side: SPY/QQQ option data cache, strategies, backtester, broker and live runner
   pipeline/    Orchestrator, pre-market state, the Strategy type and shared rules, intraday session, portfolio, noise-boundary momentum rule
   backtest/    Backtest runner, research periods, trial log (plus legacy simulated broker)

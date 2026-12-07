@@ -55,7 +55,7 @@ NOISE_QQQ = NoiseMomentum(
 )
 
 # Trial 28: noise_qqq plus QQQ held long from the close to the next open on the same equity
-# (trials 25, 28-30: beat SPY in-sample and on validation 2025). Paper trading from 2026-12-08.
+# (trials 25, 28-30: beat SPY in-sample and on validation 2025). Kept under this name for the trial log.
 NOISE_QQQ_OVERNIGHT = replace(
     NOISE_QQQ,
     name="noise_qqq_overnight",
@@ -63,6 +63,13 @@ NOISE_QQQ_OVERNIGHT = replace(
     overnight=1.0,
 )
 
-STRATEGIES: dict[str, Strategy | NoiseMomentum] = {s.name: s for s in [REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT]}
+# Tidewater: noise_qqq_overnight renamed on 2026-12-07, same parameters, before it traded. Paper trading from 2026-12-08.
+TIDEWATER = replace(
+    NOISE_QQQ_OVERNIGHT,
+    name="tidewater",
+    description="Tidewater: noise-boundary momentum on QQQ during the day, plus 100% of equity long QQQ from the close to the next open.",
+)
 
-LIVE_STRATEGY = NOISE_QQQ_OVERNIGHT.name  # what the scheduled live run trades (Rebound to 2026-12-05, noise_qqq to 2026-12-07, never traded)
+STRATEGIES: dict[str, Strategy | NoiseMomentum] = {s.name: s for s in [REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER]}
+
+LIVE_STRATEGY = TIDEWATER.name  # what the scheduled live run trades (Rebound to 2026-12-05; noise_qqq, then noise_qqq_overnight, never traded)

@@ -6,6 +6,8 @@ or tested on validation/holdout data in place: copy it under a new name, so ever
 research/trials.jsonl still names exactly what was run.
 """
 
+from dataclasses import replace
+
 from ultralisk.pipeline.noise import NoiseMomentum
 from ultralisk.pipeline.strategy import Strategy
 
@@ -52,6 +54,15 @@ NOISE_QQQ = NoiseMomentum(
     max_leverage=1.0,  # no leverage
 )
 
-STRATEGIES: dict[str, Strategy | NoiseMomentum] = {s.name: s for s in [REBOUND, NOISE_QQQ]}
+# Trial 28: noise_qqq plus QQQ held long from the close to the next open on the same equity
+# (study trial 25: 23.8%/yr, Sharpe 1.48 vs SPY 14.6%, 0.85). Backtest only: live can't hold overnight yet.
+NOISE_QQQ_OVERNIGHT = replace(
+    NOISE_QQQ,
+    name="noise_qqq_overnight",
+    description="noise_qqq, plus 100% of equity long QQQ from the close to the next open.",
+    overnight=1.0,
+)
+
+STRATEGIES: dict[str, Strategy | NoiseMomentum] = {s.name: s for s in [REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT]}
 
 LIVE_STRATEGY = NOISE_QQQ.name  # what the scheduled live run trades (Rebound until 2026-12-05)

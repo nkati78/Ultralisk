@@ -12,7 +12,7 @@ from ultralisk.data.alpaca import EASTERN
 from ultralisk.execution.alpaca import AccountSummary, OrderRecord
 from ultralisk.live import run_noise_day
 from ultralisk.pipeline import noise
-from ultralisk.strategies import NOISE_QQQ
+from ultralisk.strategies import NOISE_QQQ, NOISE_QQQ_OVERNIGHT
 
 DAY = date(2025, 6, 4)  # a Wednesday
 DAYS = [DAY - timedelta(days=n) for n in range(40, -1, -1) if (DAY - timedelta(days=n)).weekday() < 5]
@@ -104,6 +104,20 @@ def test_backtest_goes_long_on_a_breakout_and_flattens_at_the_close() -> None:
 def test_backtest_stays_flat_on_a_quiet_day() -> None:
     result = run_noise_backtest(FakeMinuteHistory(_quiet(100.0, 0.1)), NOISE_QQQ, DAYS[-2], DAY)
     assert result.daily[-1].fills == 0 and result.daily[-1].nav == 10_000.0
+
+
+def test_backtest_holds_overnight_from_the_close_and_sells_at_the_open() -> None:
+    result = run_noise_backtest(FakeMinuteHistory(_quiet(101.0, 0.1)), NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY)  # gaps up 0.5 overnight
+
+    first, second = result.daily
+    held = math.floor(10_000.0 / 100.5)  # bought at the first trade of the last minute (100.5), no intraday trade
+    cash = 10_000.0 - held * 100.5 * (1 + 1e-4)
+    assert first.fills == 1 and first.nav == pytest.approx(cash + held * 100.5)
+    cash += held * 101.0 * (1 - 1e-4)  # sold at the next open
+    again = math.floor(cash / 101.1)
+    cash -= again * 101.1 * (1 + 1e-4)
+    assert second.fills == 2 and second.nav == pytest.approx(cash + again * 101.1)
+    assert second.net_exposure == pytest.approx(again * 101.1 / second.nav)
 
 
 # --- live ---

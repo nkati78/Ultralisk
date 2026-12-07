@@ -154,6 +154,8 @@ def run_noise_day(
     """One day of noise-boundary momentum on `strategy.symbol`, with the backtest's rule
     (`run_noise_backtest`). Decides on the latest IEX trade and the IEX VWAP so far; the day's open
     is the first full-market trade. The position is read back from the broker at every check."""
+    if strategy.overnight:
+        raise NotImplementedError("the overnight hold is backtest-only: live would flatten it at the close")
     sleep_until = sleep_until or (lambda at: _sleep_until(at, now))
     today = now().astimezone(EASTERN).date()
     hours = provider.market_hours(today)

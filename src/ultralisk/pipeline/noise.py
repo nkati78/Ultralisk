@@ -10,6 +10,10 @@ close. Size, fixed for the day: min(max_leverage, target_vol / standard deviatio
 previous `vol_days` daily returns) of equity, in whole shares (Alpaca shorts whole shares only).
 
 Validated (trials 11, 14, 15) on QQQ long-short, 14 days / 30 minutes, max_leverage 1.
+
+Optionally (`overnight` > 0, trial 25) the close becomes a buy of `overnight` x equity in whole
+shares, held until the next session's open: the overnight drift, which doesn't overlap the
+intraday trading (its first check is 30 minutes after the open). Backtest only so far.
 """
 
 import math
@@ -30,6 +34,7 @@ class NoiseMomentum:
     target_vol: float = 0.02
     vol_days: int = 14
     max_leverage: float = 1.0
+    overnight: float = 0.0  # fraction of equity held long from the close to the next open (0: flat overnight)
 
     @property
     def history_days(self) -> int:

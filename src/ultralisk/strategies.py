@@ -55,7 +55,7 @@ NOISE_QQQ = NoiseMomentum(
 )
 
 # Trial 28: noise_qqq plus QQQ held long from the close to the next open on the same equity
-# (study trial 25: 23.8%/yr, Sharpe 1.48 vs SPY 14.6%, 0.85). Backtest only: live can't hold overnight yet.
+# (trials 25, 28-30: beat SPY in-sample and on validation 2025). Paper trading from 2026-12-08.
 NOISE_QQQ_OVERNIGHT = replace(
     NOISE_QQQ,
     name="noise_qqq_overnight",
@@ -65,4 +65,4 @@ NOISE_QQQ_OVERNIGHT = replace(
 
 STRATEGIES: dict[str, Strategy | NoiseMomentum] = {s.name: s for s in [REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT]}
 
-LIVE_STRATEGY = NOISE_QQQ.name  # what the scheduled live run trades (Rebound until 2026-12-05)
+LIVE_STRATEGY = NOISE_QQQ_OVERNIGHT.name  # what the scheduled live run trades (Rebound to 2026-12-05, noise_qqq to 2026-12-07, never traded)

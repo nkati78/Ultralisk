@@ -139,7 +139,7 @@ class FakeNoiseProvider(FakeMinuteHistory):
         return rows[:int((until - _at(9, 30, day)).total_seconds() // 60)]
 
     def latest_prices(self, security_ids: list[str]) -> dict[str, float]:
-        k = min(int((self.clock.now() - _at(9, 30)).total_seconds() // 60) - 1, 389)
+        k = min(max(int((self.clock.now() - _at(9, 30)).total_seconds() // 60) - 1, 0), 389)
         row = self.rows[DAY][k]
         return {s: row[3] for s in security_ids} if row else {}
 
@@ -215,6 +215,23 @@ def test_live_day_reverses_long_to_short_in_two_orders(tmp_path: Path) -> None:
     long_ = math.floor(10_000.0 / 103.0)
     short = -math.floor((10_000.0 + long_ * (96.0 - 103.0)) / 96.0)
     assert broker.orders == [("QQQ", long_), ("QQQ", -long_), ("QQQ", short), ("QQQ", -short)]
+
+
+def test_live_overnight_sells_the_hold_at_the_open_and_buys_it_back_before_the_close(tmp_path: Path) -> None:
+    clock = Clock(_at(8, 45))
+    provider = FakeNoiseProvider(_quiet(100.0, 0.1), clock)  # no intraday trade
+    broker = FakeShortBroker(provider, cash=5_000.0)
+    broker.shares["QQQ"] = 50.0  # last night's hold
+
+    run_noise_day(provider, broker, NOISE_QQQ_OVERNIGHT, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
+
+    price = 100.0 + 0.1 * 388 / 389  # the last trade at 15:59
+    hold = math.floor(10_000.0 / price)
+    assert broker.orders == [("QQQ", -50.0), ("QQQ", hold)]
+    assert broker.shares == {"AAPL": 5.0, "QQQ": hold}
+    records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
+    assert records[0]["open_sale"] and records[0]["time"] == _at(9, 30).isoformat()
+    assert records[-1]["overnight_target"] == hold
 
 
 def test_live_day_does_nothing_on_a_holiday(tmp_path: Path) -> None:

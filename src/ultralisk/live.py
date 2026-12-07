@@ -153,9 +153,9 @@ def run_noise_day(
 ) -> None:
     """One day of noise-boundary momentum on `strategy.symbol`, with the backtest's rule
     (`run_noise_backtest`). Decides on the latest IEX trade and the IEX VWAP so far; the day's open
-    is the first full-market trade. The position is read back from the broker at every check."""
-    if strategy.overnight:
-        raise NotImplementedError("the overnight hold is backtest-only: live would flatten it at the close")
+    is the first full-market trade. The position is read back from the broker at every check.
+    With `strategy.overnight`, the position held at the open (last night's hold) is sold at the open,
+    and a minute before the close the position goes to the overnight hold instead of flat."""
     sleep_until = sleep_until or (lambda at: _sleep_until(at, now))
     today = now().astimezone(EASTERN).date()
     hours = provider.market_hours(today)
@@ -173,8 +173,12 @@ def run_noise_day(
              strategy.name, sym, levels.prev_close, levels.daily_vol * 100, levels.size)
 
     session_minutes = int((market_close - market_open).total_seconds() // 60)
+    checks = noise.check_minutes(session_minutes, strategy.check_minutes)
+    if strategy.overnight and now() < market_open + timedelta(minutes=checks[0] + 1):
+        sleep_until(market_open)  # a later start leaves any position to the first check's rule
+        _noise_open_sale(broker, strategy, dry_run, now(), journal)
     day_open: float | None = None
-    for k in noise.check_minutes(session_minutes, strategy.check_minutes):
+    for k in checks:
         at = market_open + timedelta(minutes=k + 1)
         if at < now() - timedelta(minutes=1):
             continue  # started late: skip checks already missed
@@ -187,7 +191,7 @@ def run_noise_day(
         _noise_check(provider, broker, strategy, levels, day_open, k, at, dry_run, journal, pause)
 
     sleep_until(market_close - FLATTEN_BEFORE_CLOSE)
-    _noise_flatten(broker, strategy, dry_run, now(), journal)
+    _noise_close(provider, broker, strategy, dry_run, now(), journal, pause)
     sleep_until(market_close)
     if not dry_run:
         broker.cancel_all()
@@ -239,14 +243,41 @@ def _noise_check(
     _append(journal, record)
 
 
-def _noise_flatten(broker: Broker, strategy: noise.NoiseMomentum, dry_run: bool, at: datetime, journal: Path) -> None:
-    """Close the ETF position a minute before the close, at the market."""
+def _noise_open_sale(broker: Broker, strategy: noise.NoiseMomentum, dry_run: bool, at: datetime, journal: Path) -> None:
+    """Sell last night's hold at the open, at the market."""
     if not dry_run:
         broker.cancel_all()
     held = broker.positions().get(strategy.symbol, 0.0)
-    record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "held": held, "flatten": True, "orders": []}
+    record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "held": held, "open_sale": True, "orders": []}
     if held:
         record["orders"].append(_send(broker, strategy.symbol, -held, None, dry_run))
+    _append(journal, record)
+
+
+def _noise_close(
+    provider: NoiseLiveProvider, broker: Broker, strategy: noise.NoiseMomentum, dry_run: bool, at: datetime, journal: Path,
+    pause: Callable[[float], None],
+) -> None:
+    """A minute before the close, at the market: flat, or with `strategy.overnight` long that
+    fraction of equity in whole shares (one order for the difference; a short is bought back first)."""
+    sym = strategy.symbol
+    if not dry_run:
+        broker.cancel_all()
+    held = broker.positions().get(sym, 0.0)
+    record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "held": held, "flatten": True, "orders": []}
+    target = 0
+    price = provider.latest_prices([sym]).get(sym) if strategy.overnight else None
+    if price:
+        equity = broker.account().equity
+        target = math.floor(strategy.overnight * equity / price)
+        record |= {"equity": equity, "price": price, "overnight_target": target}
+    elif strategy.overnight:
+        log.warning("no live price for %s at the close; going flat instead of holding overnight", sym)
+    steps = [-held, target] if held < 0 < target else [target - held]  # never cross zero in one order
+    for n, quantity in enumerate(q for q in steps if q):
+        if n and not dry_run:
+            _wait_flat(broker, sym, pause)
+        record["orders"].append(_send(broker, sym, quantity, price, dry_run))
     _append(journal, record)
 
 

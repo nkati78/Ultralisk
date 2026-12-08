@@ -70,6 +70,14 @@ TIDEWATER = replace(
     description="Tidewater: noise-boundary momentum on QQQ during the day, plus 100% of equity long QQQ from the close to the next open.",
 )
 
-STRATEGIES: dict[str, Strategy | NoiseMomentum] = {s.name: s for s in [REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER]}
+# Trial 31: Tidewater checking every 5 minutes instead of 30 (in-sample only).
+TIDEWATER_5M = replace(
+    TIDEWATER,
+    name="tidewater_5m",
+    description="Tidewater with checks every 5 minutes instead of 30.",
+    check_minutes=5,
+)
+
+STRATEGIES: dict[str, Strategy | NoiseMomentum] = {s.name: s for s in [REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER, TIDEWATER_5M]}
 
 LIVE_STRATEGY = TIDEWATER.name  # what the scheduled live run trades (Rebound to 2026-12-05; noise_qqq, then noise_qqq_overnight, never traded)

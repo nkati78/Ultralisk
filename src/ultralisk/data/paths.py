@@ -2,7 +2,7 @@
 
     <data dir>/                         ULTRALISK_DATA_DIR (default: var/ in the repo, gitignored)
       market/                           downloads that can be rebuilt from Alpaca
-        stocks/  daily  bars5  bars1  spreads
+        stocks/  daily  bars5  bars1  spreads  extended (QQQ pre/after-hours bars, pre-market spreads)
         options/ SPY  QQQ
         logs/                           download logs
       captured/                         collected live, can't be re-downloaded: back it up

@@ -4,10 +4,13 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Options noise_qqq_0dte   # the options side:
 #       a separate task "Ultralisk Options" running python -m ultralisk.options.live --strategy NAME (-Remove works with it too)
 # The task starts at 08:45 US Eastern (converted to this machine's time zone). Ultralisk itself
-# exits on market holidays and stops at the close. It runs as you, only while you are logged on,
-# using the ALPACA_* environment variables set for your user account.
+# exits on market holidays and stops at the close. It runs as you, whether or not you are logged on
+# (S4U logon: no stored password, no network-share access, which it doesn't need), using the
+# ALPACA_* and ULTRALISK_DATA_DIR environment variables set for your user account. Registering it
+# needs an administrator PowerShell. -Interactive registers the old way instead (only while logged
+# on, no admin needed): a reboot overnight then skips the day until you log on.
 
-param([switch]$Remove, [string]$Options = "")
+param([switch]$Remove, [string]$Options = "", [switch]$Interactive)
 $ErrorActionPreference = "Stop"
 
 $taskName = if ($Options) { "Ultralisk Options" } else { "Ultralisk" }
@@ -37,6 +40,9 @@ $settings = New-ScheduledTaskSettingsSet `
     -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 5) `
     -ExecutionTimeLimit (New-TimeSpan -Hours 10)
 
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
+$logon = if ($Interactive) { "Interactive" } else { "S4U" }
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType $logon -RunLevel Limited
+
+Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
     -Description "${taskName}: one trading day on Alpaca (logs in the data dir)" -Force | Out-Null
-Write-Output ("Scheduled '$taskName' weekdays at {0:HH:mm} local (08:45 ET), running {1} {2} in {3}" -f $startLocal, $python, $module, $repo)
+Write-Output ("Scheduled '$taskName' weekdays at {0:HH:mm} local (08:45 ET), logon {1}, running {2} {3} in {4}" -f $startLocal, $logon, $python, $module, $repo)

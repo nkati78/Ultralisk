@@ -148,7 +148,7 @@ python -m ultralisk.live --dry-run     # one day: decide and log orders, send no
 python -m ultralisk.live               # one day: trade (paper unless ALPACA_PAPER_TRADE=false)
 python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: tidewater)
 
-powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          # run every weekday
+powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          # run every weekday (admin PowerShell)
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  # stop scheduling
 ```
 
@@ -156,8 +156,9 @@ The scheduled task starts at 08:45 ET each weekday; Ultralisk exits on holidays 
 (including 13:00 early closes); `tidewater` sells last night's QQQ at 09:30, checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close. Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
 (prices, scores, targets, orders) is appended to `runs/stocks/decisions/<date>.jsonl`, and after the close the
 day's orders and fills are read back from Alpaca into `runs/stocks/fills/<date>.json`, with slippage in bps
-against the price seen when deciding. The machine must be on and you must
-be logged on; the process runs without a window and keeps Windows awake while it runs. Paper trading runs on Alpaca's default
+against the price seen when deciding. The machine must be on or asleep (the task wakes it);
+you needn't be logged on (the task runs as you in the background; `-Interactive` registers it to run only while
+you are logged on, without admin rights). The process runs without a window and keeps Windows awake while it runs. Paper trading runs on Alpaca's default
 $100k account; position sizes are percentages, so results compare in % terms with a $10k account.
 
 All data lives under `var/` in the repo, or wherever `ULTRALISK_DATA_DIR` points, in four folders

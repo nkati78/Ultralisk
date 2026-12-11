@@ -18,6 +18,11 @@ DAY = date(2025, 6, 4)  # a Wednesday
 DAYS = [DAY - timedelta(days=n) for n in range(40, -1, -1) if (DAY - timedelta(days=n)).weekday() < 5]
 
 
+
+def _long(shares: float) -> float:
+    """A long position's size: fractional shares, rounded down to 6 decimals."""
+    return math.floor(shares * 1e6) / 1e6
+
 def _quiet(open_: float = 100.0, drift: float = 0.5, n: int = 390) -> list[list[float] | None]:
     """A day drifting steadily from `open_` to `open_ + drift`, 1,000 shares a minute."""
     return [[p, p, p, p, 1000.0] for p in (open_ + drift * k / (n - 1) for k in range(n))]
@@ -95,7 +100,7 @@ def test_backtest_goes_long_on_a_breakout_and_flattens_at_the_close() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
     result = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, initial_cash=10_000.0)  # a quiet day, then the breakout
 
-    shares = math.floor(10_000.0 / 103.0)  # bought at 10:00's first trade
+    shares = _long(10_000.0 / 103.0)  # bought at 10:00's first trade
     cost = 2 * shares * 103.0 * 1.0 / 10_000  # half the 2 bps spread each way
     assert result.daily[-1].fills == 2
     assert result.daily[-1].nav == pytest.approx(10_000.0 - cost)  # flat price after the entry: only costs
@@ -110,11 +115,11 @@ def test_backtest_holds_overnight_from_the_close_and_sells_at_the_open() -> None
     result = run_noise_backtest(FakeMinuteHistory(_quiet(101.0, 0.1)), NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY)  # gaps up 0.5 overnight
 
     first, second = result.daily
-    held = math.floor(10_000.0 / 100.5)  # bought at the first trade of the last minute (100.5), no intraday trade
+    held = _long(10_000.0 / 100.5)  # bought at the first trade of the last minute (100.5), no intraday trade
     cash = 10_000.0 - held * 100.5 * (1 + 1e-4)
     assert first.fills == 1 and first.nav == pytest.approx(cash + held * 100.5)
     cash += held * 101.0 * (1 - 1e-4)  # sold at the next open
-    again = math.floor(cash / 101.1)
+    again = _long(cash / 101.1)
     cash -= again * 101.1 * (1 + 1e-4)
     assert second.fills == 2 and second.nav == pytest.approx(cash + again * 101.1)
     assert second.net_exposure == pytest.approx(again * 101.1 / second.nav)
@@ -195,7 +200,7 @@ def test_live_day_buys_the_breakout_flattens_before_the_close_and_journals_each_
 
     run_noise_day(provider, broker, NOISE_QQQ, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
 
-    shares = math.floor(10_000.0 / 103.0)
+    shares = _long(10_000.0 / 103.0)
     assert broker.orders == [("QQQ", shares), ("QQQ", -shares)]
     assert broker.shares == {"AAPL": 5.0}
     records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
@@ -212,7 +217,7 @@ def test_live_day_reverses_long_to_short_in_two_orders(tmp_path: Path) -> None:
 
     run_noise_day(provider, broker, NOISE_QQQ, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
 
-    long_ = math.floor(10_000.0 / 103.0)
+    long_ = _long(10_000.0 / 103.0)
     short = -math.floor((10_000.0 + long_ * (96.0 - 103.0)) / 96.0)
     assert broker.orders == [("QQQ", long_), ("QQQ", -long_), ("QQQ", short), ("QQQ", -short)]
 
@@ -226,7 +231,7 @@ def test_live_overnight_sells_the_hold_at_the_open_and_buys_it_back_before_the_c
     run_noise_day(provider, broker, NOISE_QQQ_OVERNIGHT, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
 
     price = 100.0 + 0.1 * 388 / 389  # the last trade at 15:59
-    hold = math.floor(10_000.0 / price)
+    hold = _long(10_000.0 / price)
     assert broker.orders == [("QQQ", -50.0), ("QQQ", hold)]
     assert broker.shares == {"AAPL": 5.0, "QQQ": hold}
     records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]

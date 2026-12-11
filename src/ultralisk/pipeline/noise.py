@@ -7,12 +7,13 @@ close) x (1 + noise) and min(...) x (1 - noise). Every `check_minutes` (10:00, 1
 a full day): go long above the upper band, short below the lower; a long exits when the price
 falls below max(upper band, VWAP), a short when it rises above min(lower band, VWAP). Flat at the
 close. Size, fixed for the day: min(max_leverage, target_vol / standard deviation of the
-previous `vol_days` daily returns) of equity, in whole shares (Alpaca shorts whole shares only).
+previous `vol_days` daily returns) of equity: longs in fractional shares, shorts in whole shares
+(Alpaca doesn't sell fractional shares short).
 
 Validated (trials 11, 14, 15) on QQQ long-short, 14 days / 30 minutes, max_leverage 1.
 
-Optionally (`overnight` > 0, trial 25) the close becomes a buy of `overnight` x equity in whole
-shares, held until the next session's open: the overnight drift, which doesn't overlap the
+Optionally (`overnight` > 0, trial 25) the close becomes a buy of `overnight` x equity (fractional
+shares), held until the next session's open: the overnight drift, which doesn't overlap the
 intraday trading (its first check is 30 minutes after the open). Backtest only so far.
 """
 
@@ -126,5 +127,12 @@ def vwap(rows: list[Row]) -> float | None:
     return pv / vol if vol else None
 
 
-def target_shares(side: int, size: float, equity: float, price: float) -> int:
-    return side * math.floor(size * equity / price)
+SHARE_DECIMALS = 6  # fractional quantities, as Alpaca accepts them
+
+
+def target_shares(side: int, size: float, equity: float, price: float) -> float:
+    """Shares for `size` x equity on `side`, rounded down: a long to 6 decimals, a short to whole shares."""
+    n = size * equity / price
+    if side > 0:
+        return math.floor(n * 10**SHARE_DECIMALS) / 10**SHARE_DECIMALS
+    return side * math.floor(n)

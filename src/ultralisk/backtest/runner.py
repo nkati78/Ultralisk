@@ -101,12 +101,12 @@ def run_noise_backtest(
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
-    in whole shares sized from equity at the fill; anything held is sold or bought back at the
+    sized from equity at the fill (longs fractional, shorts whole shares); anything held is sold or bought back at the
     first trade of the session's last minute (live flattens one minute before the close). With
-    `strategy.overnight`, that last trade instead leaves `overnight` x equity long in whole shares,
+    `strategy.overnight`, that last trade instead leaves `overnight` x equity long (fractional shares),
     sold at the next session's first trade; NAV is marked at each session's last 1-minute close."""
     nav = cash = initial_cash
-    shares = 0
+    shares = 0.0
     daily: list[DailyRecord] = []
     history: list[noise.Session] = []
     warmup = provider.trading_days(start - timedelta(days=strategy.history_days * 2 + 14), start - timedelta(days=1))
@@ -130,7 +130,7 @@ def run_noise_backtest(
 
         traded, n_fills = 0.0, 0
 
-        def trade(quantity: int, price: float) -> None:
+        def trade(quantity: float, price: float) -> None:
             nonlocal cash, shares, traded, n_fills
             cash -= quantity * price + abs(quantity) * price * cost / 10_000
             shares += quantity
@@ -152,7 +152,7 @@ def run_noise_backtest(
                 if target != shares:
                     trade(target - shares, fill)
         last = fills[-1] or session.close
-        overnight = math.floor(strategy.overnight * (cash + shares * last) / last)
+        overnight = noise.target_shares(1, strategy.overnight, cash + shares * last, last)
         if overnight != shares:
             trade(overnight - shares, last)
         close_nav = cash + shares * session.close

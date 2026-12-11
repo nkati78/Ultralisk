@@ -259,17 +259,17 @@ def _noise_close(
     pause: Callable[[float], None],
 ) -> None:
     """A minute before the close, at the market: flat, or with `strategy.overnight` long that
-    fraction of equity in whole shares (one order for the difference; a short is bought back first)."""
+    fraction of equity in fractional shares (one order for the difference; a short is bought back first)."""
     sym = strategy.symbol
     if not dry_run:
         broker.cancel_all()
     held = broker.positions().get(sym, 0.0)
     record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "held": held, "flatten": True, "orders": []}
-    target = 0
+    target = 0.0
     price = provider.latest_prices([sym]).get(sym) if strategy.overnight else None
     if price:
         equity = broker.account().equity
-        target = math.floor(strategy.overnight * equity / price)
+        target = noise.target_shares(1, strategy.overnight, equity, price)
         record |= {"equity": equity, "price": price, "overnight_target": target}
     elif strategy.overnight:
         log.warning("no live price for %s at the close; going flat instead of holding overnight", sym)

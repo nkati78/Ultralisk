@@ -13,8 +13,9 @@ Hypothesis: on QQQ itself the trades cost 0.3 bp instead of a levered fund's 1-3
 fund fee or daily-rebalancing decay, but interest on about 1x equity each night costs about 6%/yr.
 Expected: 38-44%/yr (2 x 24% less doubled costs and ~6% interest), Sharpe 1.3-1.45, worst drawdown
 45-50%; similar to or better than QLD (trial 37) on Sharpe.
-Pass: Sharpe at least Tidewater's over the same days. Expected: fail (interest lowers Sharpe), but
-the comparison that matters is with trial 37: which way to get 2x costs less.
+Pass: as trials 34-37 (revised 2026-12-11 before any run): annual return above Tidewater's, Sharpe
+no more than 0.2 below it. Expected: pass. The comparison that matters is with trial 37: which way
+to get 2x costs less.
 
 Reported per year as trials 34-37 (no levered fund held). Output also in
 <data dir>/research/trial38_margin.txt.

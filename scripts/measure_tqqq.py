@@ -17,8 +17,9 @@ Hypothesis: leverage multiplies return and risk alike, so Sharpe can't rise; TQQ
 (about 1 bp vs QQQ's 0.3), its 0.84%/yr fee, and decay from daily rebalancing in choppy markets, so
 Sharpe should fall. Expected: trial 34 30-40%/yr, Sharpe 1.2-1.4, worst drawdown 50-65% (overnight
 gaps at 3x, 2020 and 2022); trial 35 45-60%/yr, Sharpe 1.1-1.4, worst drawdown 60-70%.
-Pass (each): Sharpe at least Tidewater's over the same days. A version that only raises return
-at a lower Sharpe is leverage, which margin on QQQ gives more cheaply. Expected: both fail.
+Pass (each; revised 2026-12-11 before any run, at the user's word that real return is what matters): annual return above Tidewater's over the same days, with Sharpe no more than 0.2 below Tidewater's (SHARPE_MARGIN).
+Expected: trial 35 passes on return but may miss the Sharpe margin; trial 34 is closer to Tidewater's
+Sharpe.
 
 Reported per year (compounded return): each trial, SPY, QQQ, TQQQ held, and regular Tidewater; then the
 whole period's annual return, Sharpe and worst drawdown. Output also saved to
@@ -44,6 +45,7 @@ from ultralisk.strategies import TIDEWATER, TIDEWATER_QQQ_TO_TQQQ, TIDEWATER_TQQ
 START, END = date(2016, 4, 1), date(2025, 12, 31)
 CASH = 10_000.0
 TRADING_DAYS = 252
+SHARPE_MARGIN = 0.2  # how far below Tidewater's Sharpe a higher-return version may fall and still pass
 
 
 def held_returns(provider: AlpacaHistoryProvider, symbol: str, days: list[date]) -> dict[date, float]:
@@ -114,8 +116,14 @@ def run(numbered: list[tuple[int, NoiseMomentum]], held: list[str], filename: st
         out += report(f"Trial {number}: {strategy.name} ({strategy.description})", same, columns)
         trial_sharpe = sharpe([d.daily_return for d in same])
         reference_sharpe = sharpe([tidewater[d.day] for d in same])
-        verdict = "PASS" if trial_sharpe >= reference_sharpe else "FAIL"
-        out.append(f"Pass rule: Sharpe {trial_sharpe:.2f} vs Tidewater {reference_sharpe:.2f} -> {verdict}")
+        years = len(same) / TRADING_DAYS
+        trial_return = (1 + compound([d.daily_return for d in same])) ** (1 / years) - 1
+        reference_return = (1 + compound([tidewater[d.day] for d in same])) ** (1 / years) - 1
+        verdict = "PASS" if trial_return > reference_return and trial_sharpe >= reference_sharpe - SHARPE_MARGIN else "FAIL"
+        out.append(
+            f"Pass rule: return {trial_return:.1%} vs Tidewater {reference_return:.1%} a year, "
+            f"Sharpe {trial_sharpe:.2f} vs {reference_sharpe:.2f} (may be up to {SHARPE_MARGIN} lower) -> {verdict}"
+        )
         out.append(f"Turnover {result.summary['avg_daily_turnover']:.2f}x equity a day (Tidewater {reference.summary['avg_daily_turnover']:.2f}x)")
         out.append("")
         settings = {

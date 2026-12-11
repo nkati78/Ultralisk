@@ -13,7 +13,8 @@ Hypothesis as trials 34-35: leverage can't raise Sharpe, and the fund's costs lo
 less than TQQQ (wider spreads in basis points: expected 1-3 bps vs QQQ's 0.3), charges 0.95%/yr, and
 decays less than TQQQ at 2x. Expected: trial 36 28-33%/yr, Sharpe 1.3-1.5, worst drawdown 40-50%;
 trial 37 35-45%/yr, Sharpe 1.2-1.4, worst drawdown 45-55%; both below trials 34-35's returns.
-Pass (each): Sharpe at least Tidewater's over the same days. Expected: both fail.
+Pass (each): as trials 34-35 (revised 2026-12-11 before any run): annual return above Tidewater's,
+Sharpe no more than 0.2 below it. Expected: both pass on return; 37 may miss the Sharpe margin.
 
 Reported per year as trials 34-35, with QLD held in place of TQQQ held. Output also in
 <data dir>/research/trial36_37_qld.txt.

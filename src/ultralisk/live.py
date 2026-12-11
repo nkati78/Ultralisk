@@ -5,8 +5,8 @@
     python -m ultralisk.live --strategy NAME  # trade another registered strategy
 
 A noise-momentum strategy (pipeline/noise.py, e.g. noise_qqq) runs its own day: pre-market noise
-bands from the previous sessions' 1-minute bars, a check every 30 minutes from 10:00, whole-share
-market orders (long or short) on the strategy's ETF only, and a flattening order one minute
+bands from the previous sessions' 1-minute bars, a check every 30 minutes from 10:00, market
+orders (fractional longs, whole-share shorts) on the strategy's ETF only, and a flattening order one minute
 before the close. Other holdings in the account are left alone.
 
 It exits on market holidays, runs the pre-market pipeline, then every 5 minutes from the open

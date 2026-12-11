@@ -46,7 +46,7 @@ A different kind of day for one ETF (QQQ), long or short (`src/ultralisk/pipelin
 
 1. Pre-market: from the previous 14 sessions' 1-minute bars, the average move from the open at each minute (the "noise area"); the size is min(1, 2% / the last 14 days' daily volatility) of equity.
 2. Every 30 minutes from 10:00: buy if the price is above max(open, yesterday's close) × (1 + noise), sell short if below min(...) × (1 − noise); exit a long below max(upper band, VWAP), a short above min(lower band, VWAP). Whole shares.
-3. One minute before the close, go flat (`noise_qqq`), or for `tidewater` buy QQQ worth 100% of equity (whole shares, one order for the difference).
+3. One minute before the close, go flat (`noise_qqq`), or for `tidewater` buy QQQ worth 100% of equity (fractional shares; shorts are whole shares, as Alpaca requires; one order for the difference).
 4. `tidewater` only: at 09:30 the next day, sell that overnight hold at the market.
 
 It only trades its ETF; other holdings in the account are left alone.
@@ -158,8 +158,8 @@ The scheduled task starts at 08:45 ET each weekday; Ultralisk exits on holidays 
 day's orders and fills are read back from Alpaca into `runs/stocks/fills/<date>.json`, with slippage in bps
 against the price seen when deciding. The machine must be on or asleep (the task wakes it);
 you needn't be logged on (the task runs as you in the background; `-Interactive` registers it to run only while
-you are logged on, without admin rights). The process runs without a window and keeps Windows awake while it runs. Paper trading runs on Alpaca's default
-$100k account; position sizes are percentages, so results compare in % terms with a $10k account.
+you are logged on, without admin rights). The process runs without a window and keeps Windows awake while it runs. Paper trading runs on a $10k Alpaca paper
+account (since 2026-12-11; $100k before); position sizes are percentages, so results compare in % terms.
 
 All data lives under `var/` in the repo, or wherever `ULTRALISK_DATA_DIR` points, in four folders
 (`src/ultralisk/data/paths.py`): `market/` (downloads that can be rebuilt: stock and option caches),

@@ -41,7 +41,7 @@ MINUTE_ETFS = ("SPY", "QQQ")  # index ETFs in the 1-minute bars: market referenc
 # More liquid ETFs with 1-minute bars since before 2016, for testing single-asset rules beyond SPY/QQQ:
 # small caps, the Dow, Treasuries, gold, developed and emerging markets, the nine original sector SPDRs.
 BASKET_ETFS = ("IWM", "DIA", "TLT", "GLD", "EFA", "EEM", "XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY")
-LEVERED_ETFS = ("TQQQ",)  # 3x daily QQQ, for Tidewater on a levered fund (trials 34-35, added 2026-12-11)
+LEVERED_ETFS = ("TQQQ", "QLD")  # 3x and 2x daily QQQ, for Tidewater on a levered fund (trials 34-37, added 2026-12-11)
 # 3 of the live sample times, so backtest costs are defined like live costs at a quarter of the download.
 SPREAD_TIMES = (time(9, 45), time(12, 45), time(15, 45))
 SPREAD_KIND = "spreads"

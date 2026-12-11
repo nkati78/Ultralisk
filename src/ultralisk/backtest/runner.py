@@ -98,6 +98,7 @@ def run_noise_backtest(
     cost_bps: float | None = None,  # None: half the ETF's 20-day average quoted spread per trade
     initial_cash: float = 10_000.0,
     benchmark: str | None = None,
+    margin_rate: float = 0.0,  # yearly interest on cash borrowed overnight, charged per calendar day / 360
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
@@ -141,6 +142,8 @@ def run_noise_backtest(
             traded += abs(quantity) * price
             n_fills += 1
 
+        if cash < 0 and daily:  # interest on last night's borrowing, weekends included
+            cash += cash * margin_rate * (day - daily[-1].day).days / 360
         if shares:  # the overnight hold, sold at the open
             trade(-shares, fills[0] or tsession.open)
 

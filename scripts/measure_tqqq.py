@@ -28,14 +28,17 @@ whole period's annual return, Sharpe and worst drawdown. Output also saved to
 """
 
 import math
+import sys
 from collections import defaultdict
 from datetime import date
+from pathlib import Path
 from statistics import mean, stdev
 
 from ultralisk.backtest import trials
 from ultralisk.backtest.runner import DailyRecord, run_noise_backtest
 from ultralisk.data.alpaca_history import BENCHMARK, AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
+from ultralisk.pipeline.noise import NoiseMomentum
 from ultralisk.strategies import TIDEWATER, TIDEWATER_QQQ_TO_TQQQ, TIDEWATER_TQQQ
 
 START, END = date(2016, 4, 1), date(2025, 12, 31)
@@ -93,20 +96,21 @@ def report(title: str, trial: list[DailyRecord], columns: dict[str, dict[date, f
     return lines
 
 
-def main() -> None:
+def run(numbered: list[tuple[int, NoiseMomentum]], held: list[str], filename: str, margin_rate: float = 0.0) -> None:
+    """Run regular Tidewater as the reference, then each numbered trial; print and save the
+    per-year tables (trial, SPY, each fund in `held` held, Tidewater) and log each trial."""
     provider = AlpacaHistoryProvider.from_env()
     reference = run_noise_backtest(provider, TIDEWATER, START, END, initial_cash=CASH, benchmark=BENCHMARK)
     days = [d.day for d in reference.daily]
-    spy = {d.day: d.benchmark_return or 0.0 for d in reference.daily}
-    qqq = held_returns(provider, "QQQ", days)
-    tqqq = held_returns(provider, "TQQQ", days)
+    columns = {"SPY": {d.day: d.benchmark_return or 0.0 for d in reference.daily}}
+    columns |= {(s if s == "QQQ" else f"{s} held"): held_returns(provider, s, days) for s in held}
     tidewater = {d.day: d.daily_return for d in reference.daily}
+    columns["Tidewater"] = tidewater
 
     out: list[str] = []
-    for number, strategy in ((34, TIDEWATER_TQQQ), (35, TIDEWATER_QQQ_TO_TQQQ)):
-        result = run_noise_backtest(provider, strategy, START, END, initial_cash=CASH, benchmark=BENCHMARK)
+    for number, strategy in numbered:
+        result = run_noise_backtest(provider, strategy, START, END, initial_cash=CASH, benchmark=BENCHMARK, margin_rate=margin_rate)
         same = [d for d in result.daily if d.day in tidewater]
-        columns = {"SPY": spy, "QQQ": qqq, "TQQQ held": tqqq, "Tidewater": tidewater}
         out += report(f"Trial {number}: {strategy.name} ({strategy.description})", same, columns)
         trial_sharpe = sharpe([d.daily_return for d in same])
         reference_sharpe = sharpe([tidewater[d.day] for d in same])
@@ -114,7 +118,10 @@ def main() -> None:
         out.append(f"Pass rule: Sharpe {trial_sharpe:.2f} vs Tidewater {reference_sharpe:.2f} -> {verdict}")
         out.append(f"Turnover {result.summary['avg_daily_turnover']:.2f}x equity a day (Tidewater {reference.summary['avg_daily_turnover']:.2f}x)")
         out.append("")
-        settings = {"bars": "1-minute", "initial_cash": CASH, "cost_bps": None, "benchmark": BENCHMARK, "script": "scripts/measure_tqqq.py"}
+        settings = {
+            "bars": "1-minute", "initial_cash": CASH, "cost_bps": None, "benchmark": BENCHMARK,
+            "margin_rate": margin_rate, "script": f"scripts/{Path(sys.argv[0]).name}",
+        }
         log = trials.record_trial("backtest", strategy, START, END, settings, result.summary)
         out.append(trials.describe(log))
         out.append("")
@@ -123,7 +130,11 @@ def main() -> None:
     print(text)
     folder = DataPaths().research
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "trial34_35_tqqq.txt").write_text(text, encoding="utf-8")
+    (folder / filename).write_text(text, encoding="utf-8")
+
+
+def main() -> None:
+    run([(34, TIDEWATER_TQQQ), (35, TIDEWATER_QQQ_TO_TQQQ)], ["QQQ", "TQQQ"], "trial34_35_tqqq.txt")
 
 
 if __name__ == "__main__":

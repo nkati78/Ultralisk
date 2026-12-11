@@ -128,6 +128,20 @@ def test_backtest_holds_overnight_from_the_close_and_sells_at_the_open() -> None
     assert second.net_exposure == pytest.approx(again * 101.1 / second.nav)
 
 
+def test_backtest_charges_interest_on_overnight_borrowing() -> None:
+    strategy = replace(NOISE_QQQ_OVERNIGHT, overnight=2.0)
+    result = run_noise_backtest(FakeMinuteHistory(_quiet(101.0, 0.1)), strategy, DAYS[-2], DAY, margin_rate=0.36)
+
+    first, second = result.daily
+    held = _long(20_000.0 / 100.5)
+    cash = 10_000.0 - held * 100.5 * (1 + 1e-4)  # about -10,000: borrowed
+    cash *= 1 + 0.36 * 1 / 360  # one night's interest
+    cash += held * 101.0 * (1 - 1e-4)
+    again = _long(2 * cash / 101.1)
+    cash -= again * 101.1 * (1 + 1e-4)
+    assert second.nav == pytest.approx(cash + again * 101.1)
+
+
 def test_backtest_decides_on_the_signal_fund_and_trades_another() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))  # QQQ breaks out
     provider.other["TQQQ"] = {d: _quiet(50.0, 0.0) for d in DAYS}  # TQQQ never moves: alone it would never trade

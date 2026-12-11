@@ -95,8 +95,32 @@ TIDEWATER_QQQ_TO_TQQQ = replace(
     trade_symbol="TQQQ",
 )
 
+# Trials 36-37: the same two versions on QLD (2x daily QQQ).
+TIDEWATER_QLD = replace(TIDEWATER, name="tidewater_qld", description="Tidewater's rule on QLD: bands, size and orders all from QLD.", symbol="QLD")
+TIDEWATER_QQQ_TO_QLD = replace(
+    TIDEWATER,
+    name="tidewater_qqq_to_qld",
+    description="Tidewater's QQQ signals and sizes, with every order in QLD instead of QQQ.",
+    trade_symbol="QLD",
+)
+
+# Trial 38: Tidewater at 2x on QQQ itself, borrowing on margin: twice the day size (min(2, 4% / vol)
+# = 2 x min(1, 2% / vol)) and 200% of equity overnight, Reg T's overnight maximum.
+TIDEWATER_MARGIN_2X = replace(
+    TIDEWATER,
+    name="tidewater_margin2x",
+    description="Tidewater at 2x on QQQ with margin: twice the day size and 200% of equity overnight.",
+    target_vol=0.04,
+    max_leverage=2.0,
+    overnight=2.0,
+)
+
 STRATEGIES: dict[str, Strategy | NoiseMomentum] = {
-    s.name: s for s in [REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER, TIDEWATER_5M, TIDEWATER_TQQQ, TIDEWATER_QQQ_TO_TQQQ]
+    s.name: s
+    for s in [
+        REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER, TIDEWATER_5M, TIDEWATER_TQQQ, TIDEWATER_QQQ_TO_TQQQ,
+        TIDEWATER_QLD, TIDEWATER_QQQ_TO_QLD, TIDEWATER_MARGIN_2X,
+    ]
 }
 
 LIVE_STRATEGY = TIDEWATER.name  # what the scheduled live run trades (Rebound to 2026-12-05; noise_qqq, then noise_qqq_overnight, never traded)

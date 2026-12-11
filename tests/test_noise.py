@@ -12,6 +12,8 @@ from ultralisk.data.alpaca import EASTERN
 from ultralisk.execution.alpaca import AccountSummary, OrderRecord
 from ultralisk.live import run_noise_day
 from ultralisk.pipeline import noise
+from dataclasses import replace
+
 from ultralisk.strategies import NOISE_QQQ, NOISE_QQQ_OVERNIGHT
 
 DAY = date(2025, 6, 4)  # a Wednesday
@@ -79,6 +81,7 @@ def test_session_carries_closes_over_minutes_without_trades() -> None:
 class FakeMinuteHistory:
     def __init__(self, today: list[list[float] | None]) -> None:
         self.rows = {d: _quiet(100.0) for d in DAYS[:-1]} | {DAYS[-1]: today}
+        self.other: dict[str, dict[date, list[list[float] | None]]] = {}  # other symbols' rows
 
     def trading_days(self, start: date, end: date) -> list[date]:
         return [d for d in DAYS if start <= d <= end]
@@ -93,7 +96,7 @@ class FakeMinuteHistory:
         return {s: [2.0] * lookback for s in security_ids}
 
     def minute_rows(self, symbol: str, day: date) -> list[list[float] | None] | None:
-        return self.rows.get(day)
+        return self.other.get(symbol, self.rows).get(day)
 
 
 def test_backtest_goes_long_on_a_breakout_and_flattens_at_the_close() -> None:
@@ -123,6 +126,17 @@ def test_backtest_holds_overnight_from_the_close_and_sells_at_the_open() -> None
     cash -= again * 101.1 * (1 + 1e-4)
     assert second.fills == 2 and second.nav == pytest.approx(cash + again * 101.1)
     assert second.net_exposure == pytest.approx(again * 101.1 / second.nav)
+
+
+def test_backtest_decides_on_the_signal_fund_and_trades_another() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))  # QQQ breaks out
+    provider.other["TQQQ"] = {d: _quiet(50.0, 0.0) for d in DAYS}  # TQQQ never moves: alone it would never trade
+    strategy = replace(NOISE_QQQ, trade_symbol="TQQQ")
+    result = run_noise_backtest(provider, strategy, DAYS[-2], DAY, initial_cash=10_000.0)
+
+    shares = _long(10_000.0 / 50.0)  # sized and filled at TQQQ's price
+    assert result.daily[-1].fills == 2
+    assert result.daily[-1].nav == pytest.approx(10_000.0 - 2 * shares * 50.0 * 1.0 / 10_000)
 
 
 # --- live ---

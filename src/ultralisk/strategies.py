@@ -78,6 +78,25 @@ TIDEWATER_5M = replace(
     check_minutes=5,
 )
 
-STRATEGIES: dict[str, Strategy | NoiseMomentum] = {s.name: s for s in [REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER, TIDEWATER_5M]}
+# Trial 34: Tidewater's rule run on TQQQ (3x daily QQQ) itself: bands and day size from TQQQ's own moves,
+# so the day position shrinks to about a third and only the overnight hold is ~3x QQQ.
+TIDEWATER_TQQQ = replace(
+    TIDEWATER,
+    name="tidewater_tqqq",
+    description="Tidewater's rule on TQQQ: bands, size and orders all from TQQQ.",
+    symbol="TQQQ",
+)
+
+# Trial 35: Tidewater deciding on QQQ exactly as now, but every order buys or sells TQQQ instead (~3x everything).
+TIDEWATER_QQQ_TO_TQQQ = replace(
+    TIDEWATER,
+    name="tidewater_qqq_to_tqqq",
+    description="Tidewater's QQQ signals and sizes, with every order in TQQQ instead of QQQ.",
+    trade_symbol="TQQQ",
+)
+
+STRATEGIES: dict[str, Strategy | NoiseMomentum] = {
+    s.name: s for s in [REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER, TIDEWATER_5M, TIDEWATER_TQQQ, TIDEWATER_QQQ_TO_TQQQ]
+}
 
 LIVE_STRATEGY = TIDEWATER.name  # what the scheduled live run trades (Rebound to 2026-12-05; noise_qqq, then noise_qqq_overnight, never traded)

@@ -104,7 +104,9 @@ def run_noise_backtest(
     sized from equity at the fill (longs fractional, shorts whole shares); anything held is sold or bought back at the
     first trade of the session's last minute (live flattens one minute before the close). With
     `strategy.overnight`, that last trade instead leaves `overnight` x equity long (fractional shares),
-    sold at the next session's first trade; NAV is marked at each session's last 1-minute close."""
+    sold at the next session's first trade; NAV is marked at each session's last 1-minute close.
+    With `strategy.trade_symbol`, decisions use `strategy.symbol`'s prices but the orders, fills,
+    sizing, costs and marks are in the traded fund."""
     nav = cash = initial_cash
     shares = 0.0
     daily: list[DailyRecord] = []
@@ -113,20 +115,22 @@ def run_noise_backtest(
     for day in warmup[-strategy.history_days:] + provider.trading_days(start, end):
         rows = provider.minute_rows(strategy.symbol, day)
         session = noise.Session.from_rows(rows) if rows else None
-        if day < start or len(history) < strategy.history_days or session is None or rows is None:
+        trows = rows if strategy.traded == strategy.symbol else provider.minute_rows(strategy.traded, day)
+        tsession = noise.Session.from_rows(trows) if trows else None
+        if day < start or len(history) < strategy.history_days or session is None or rows is None or tsession is None or trows is None:
             if session is not None:
                 history.append(session)
             continue
         levels = noise.premarket_levels(strategy, history[-strategy.history_days:])
         if cost_bps is None:
-            spreads = provider.spreads([strategy.symbol], provider.previous_trading_day(day), ADV_DAYS)[strategy.symbol]
+            spreads = provider.spreads([strategy.traded], provider.previous_trading_day(day), ADV_DAYS)[strategy.traded]
             cost = half_spread_bps(spreads) if spreads else 0.0
         else:
             cost = cost_bps
         # First trade at or after each minute's start: where an order sent at that time fills.
-        fills: list[float | None] = [None] * len(rows)
-        for k in range(len(rows) - 1, -1, -1):
-            fills[k] = rows[k][0] if rows[k] else (fills[k + 1] if k + 1 < len(rows) else None)
+        fills: list[float | None] = [None] * len(trows)
+        for k in range(len(trows) - 1, -1, -1):
+            fills[k] = trows[k][0] if trows[k] else (fills[k + 1] if k + 1 < len(trows) else None)
 
         traded, n_fills = 0.0, 0
 
@@ -138,7 +142,7 @@ def run_noise_backtest(
             n_fills += 1
 
         if shares:  # the overnight hold, sold at the open
-            trade(-shares, fills[0] or session.open)
+            trade(-shares, fills[0] or tsession.open)
 
         for k in noise.check_minutes(len(rows), strategy.check_minutes):
             price, fill = session.closes[k], fills[k + 1]
@@ -151,14 +155,14 @@ def run_noise_backtest(
                 target = noise.target_shares(new, levels.size, cash + shares * fill, fill)
                 if target != shares:
                     trade(target - shares, fill)
-        last = fills[-1] or session.close
+        last = fills[-1] or tsession.close
         overnight = noise.target_shares(1, strategy.overnight, cash + shares * last, last)
         if overnight != shares:
             trade(overnight - shares, last)
-        close_nav = cash + shares * session.close
+        close_nav = cash + shares * tsession.close
         daily.append(DailyRecord(
             day=day, nav=close_nav, daily_return=close_nav / nav - 1, turnover=traded / nav,
-            gross_exposure=shares * session.close / close_nav, net_exposure=shares * session.close / close_nav, fills=n_fills,
+            gross_exposure=shares * tsession.close / close_nav, net_exposure=shares * tsession.close / close_nav, fills=n_fills,
             benchmark_return=_daily_return(provider.prices([benchmark], day, 2)[benchmark]) if benchmark else None,
         ))
         nav = close_nav

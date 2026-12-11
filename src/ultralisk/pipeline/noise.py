@@ -36,7 +36,7 @@ class NoiseMomentum:
     vol_days: int = 14
     max_leverage: float = 1.0
     overnight: float = 0.0  # fraction of equity held long from the close to the next open (0: flat overnight)
-    trade_symbol: str | None = None  # orders go to this fund instead of `symbol` (signals stay on `symbol`); backtest only
+    trade_symbol: str | None = None  # orders go to this fund instead of `symbol` (signals stay on `symbol`)
 
     @property
     def traded(self) -> str:

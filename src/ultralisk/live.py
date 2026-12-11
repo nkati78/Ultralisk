@@ -153,7 +153,8 @@ def run_noise_day(
 ) -> None:
     """One day of noise-boundary momentum on `strategy.symbol`, with the backtest's rule
     (`run_noise_backtest`). Decides on the latest IEX trade and the IEX VWAP so far; the day's open
-    is the first full-market trade. The position is read back from the broker at every check.
+    is the first full-market trade. Orders, the position and sizing are in `strategy.traded` (another
+    fund than the signal's with `trade_symbol`); the position is read back from the broker at every check.
     With `strategy.overnight`, the position held at the open (last night's hold) is sold at the open,
     and a minute before the close the position goes to the overnight hold instead of flat."""
     sleep_until = sleep_until or (lambda at: _sleep_until(at, now))
@@ -195,7 +196,7 @@ def run_noise_day(
     sleep_until(market_close)
     if not dry_run:
         broker.cancel_all()
-        fills = [f for f in reconcile_fills(broker.order_history(market_open), journal) if f["symbol"] == sym]
+        fills = [f for f in reconcile_fills(broker.order_history(market_open), journal) if f["symbol"] == strategy.traded]
         LocalStore(DataPaths(data_dir).runs("stocks")).save("fills", today, fills)
         slippage = [f["slippage_bps"] for f in fills if f["slippage_bps"] is not None]
         log.info("fills: %d of %d orders filled, mean slippage %s bps", sum(1 for f in fills if f["filled_quantity"] > 0), len(fills),
@@ -216,17 +217,20 @@ def _noise_check(
     journal: Path,
     pause: Callable[[float], None],
 ) -> None:
-    sym = strategy.symbol
+    sym, traded = strategy.symbol, strategy.traded
     if not dry_run:
         broker.cancel_all()
-    held = broker.positions().get(sym, 0.0)
+    held = broker.positions().get(traded, 0.0)
     equity = broker.account().equity
-    price = provider.latest_prices([sym]).get(sym)
+    prices = provider.latest_prices(list(dict.fromkeys([sym, traded])))
+    price, traded_price = prices.get(sym), prices.get(traded)
     rows = provider.minute_rows(sym, at.date(), until=at, live=True) or []
     record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "equity": equity, "held": held, "price": price, "open": day_open}
-    if price is None or day_open is None:
+    if traded != sym:
+        record["traded_price"] = traded_price
+    if price is None or traded_price is None or day_open is None:
         log.warning("no live price or open for %s; skipping this check", sym)
-        _append(journal, {**record, "skipped": "no live price" if price is None else "no open"})
+        _append(journal, {**record, "skipped": "no live price" if price is None or traded_price is None else "no open"})
         return
     vwap = noise.vwap(rows) or price
     upper, lower = noise.bands(levels, day_open, k)
@@ -234,12 +238,12 @@ def _noise_check(
     new = noise.decide(side, price, upper, lower, vwap, strategy.long_short)
     record |= {"vwap": vwap, "upper": upper, "lower": lower, "side": side, "new_side": new, "orders": []}
     if new != side:
-        target = noise.target_shares(new, levels.size, equity, price)
+        target = noise.target_shares(new, levels.size, equity, traded_price)
         steps = [-held, target] if held and target and (held > 0) != (target > 0) else [target - held]  # never cross zero in one order
         for n, quantity in enumerate(q for q in steps if q):
             if n and not dry_run:
-                _wait_flat(broker, sym, pause)
-            record["orders"].append(_send(broker, sym, quantity, price, dry_run))
+                _wait_flat(broker, traded, pause)
+            record["orders"].append(_send(broker, traded, quantity, traded_price, dry_run))
     _append(journal, record)
 
 
@@ -247,10 +251,10 @@ def _noise_open_sale(broker: Broker, strategy: noise.NoiseMomentum, dry_run: boo
     """Sell last night's hold at the open, at the market."""
     if not dry_run:
         broker.cancel_all()
-    held = broker.positions().get(strategy.symbol, 0.0)
+    held = broker.positions().get(strategy.traded, 0.0)
     record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "held": held, "open_sale": True, "orders": []}
     if held:
-        record["orders"].append(_send(broker, strategy.symbol, -held, None, dry_run))
+        record["orders"].append(_send(broker, strategy.traded, -held, None, dry_run))
     _append(journal, record)
 
 
@@ -260,7 +264,7 @@ def _noise_close(
 ) -> None:
     """A minute before the close, at the market: flat, or with `strategy.overnight` long that
     fraction of equity in fractional shares (one order for the difference; a short is bought back first)."""
-    sym = strategy.symbol
+    sym = strategy.traded
     if not dry_run:
         broker.cancel_all()
     held = broker.positions().get(sym, 0.0)

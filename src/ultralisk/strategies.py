@@ -123,4 +123,4 @@ STRATEGIES: dict[str, Strategy | NoiseMomentum] = {
     ]
 }
 
-LIVE_STRATEGY = TIDEWATER.name  # what the scheduled live run trades (Rebound to 2026-12-05; noise_qqq, then noise_qqq_overnight, never traded)
+LIVE_STRATEGY = TIDEWATER_QQQ_TO_TQQQ.name  # what the scheduled live run trades (Rebound to 2026-12-05; noise_qqq, then noise_qqq_overnight, never traded; tidewater 2026-12-08..10)

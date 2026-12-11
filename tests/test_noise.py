@@ -161,6 +161,7 @@ class FakeNoiseProvider(FakeMinuteHistory):
     def __init__(self, today: list[list[float] | None], clock: "Clock") -> None:
         super().__init__(today)
         self.clock = clock
+        self.scale: dict[str, float] = {}  # another fund's price as a multiple of the signal fund's
 
     def market_hours(self, day: date) -> tuple[datetime, datetime] | None:
         return (_at(9, 30, day), _at(16, 0, day)) if day in DAYS else None
@@ -174,7 +175,7 @@ class FakeNoiseProvider(FakeMinuteHistory):
     def latest_prices(self, security_ids: list[str]) -> dict[str, float]:
         k = min(max(int((self.clock.now() - _at(9, 30)).total_seconds() // 60) - 1, 0), 389)
         row = self.rows[DAY][k]
-        return {s: row[3] for s in security_ids} if row else {}
+        return {s: row[3] * self.scale.get(s, 1.0) for s in security_ids} if row else {}
 
 
 class Clock:
@@ -196,8 +197,8 @@ class FakeShortBroker:
         self.orders: list[tuple[str, float]] = []
 
     def account(self) -> AccountSummary:
-        price = self.provider.latest_prices(["QQQ"]).get("QQQ", 100.0)
-        equity = self.cash + self.shares.get("QQQ", 0.0) * price
+        prices = self.provider.latest_prices(["QQQ", "TQQQ"])
+        equity = self.cash + sum(self.shares.get(s, 0.0) * prices.get(s, 100.0) for s in ("QQQ", "TQQQ"))
         return AccountSummary(equity=equity, cash=self.cash, buying_power=4 * equity, pattern_day_trader=False)
 
     def positions(self) -> dict[str, float]:
@@ -273,3 +274,20 @@ def test_live_day_does_nothing_on_a_holiday(tmp_path: Path) -> None:
     broker = FakeShortBroker(provider)
     run_noise_day(provider, broker, NOISE_QQQ, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
     assert broker.orders == []
+
+
+def test_live_day_decides_on_the_signal_fund_and_trades_another(tmp_path: Path) -> None:
+    clock = Clock(_at(8, 45))
+    provider = FakeNoiseProvider(_trend(100.0, 103.0, 20), clock)  # QQQ breaks out
+    provider.scale["TQQQ"] = 0.5  # TQQQ trades at half QQQ's price
+    broker = FakeShortBroker(provider)
+    broker.shares["TQQQ"] = 10.0  # last night's hold
+
+    run_noise_day(provider, broker, replace(NOISE_QQQ_OVERNIGHT, trade_symbol="TQQQ"), now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
+
+    equity = 10_000.0 + 10.0 * 50.0  # the hold was sold at the open at 50
+    day = _long(equity / 51.5)  # sized and bought at TQQQ's price
+    assert broker.orders == [("TQQQ", -10.0), ("TQQQ", day)]  # the day long is already the overnight hold
+    assert broker.shares == {"AAPL": 5.0, "TQQQ": day}
+    records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
+    assert records[1]["price"] == 103.0 and records[1]["traded_price"] == 51.5 and records[1]["new_side"] == 1

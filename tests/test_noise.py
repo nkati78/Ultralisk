@@ -234,6 +234,7 @@ def test_live_day_buys_the_breakout_flattens_before_the_close_and_journals_each_
     assert broker.orders == [("QQQ", shares), ("QQQ", -shares)]
     assert broker.shares == {"AAPL": 5.0}
     records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
+    assert records.pop()["positions"] == {"AAPL": 5.0}  # the close line
     assert len(records) == 13 and records[0]["time"] == _at(10, 0).isoformat() and records[0]["new_side"] == 1
     assert records[-1]["flatten"] and records[-1]["time"] == _at(15, 59).isoformat()
 
@@ -265,6 +266,7 @@ def test_live_overnight_sells_the_hold_at_the_open_and_buys_it_back_before_the_c
     assert broker.orders == [("QQQ", -50.0), ("QQQ", hold)]
     assert broker.shares == {"AAPL": 5.0, "QQQ": hold}
     records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
+    assert records.pop()["close"]
     assert records[0]["open_sale"] and records[0]["time"] == _at(9, 30).isoformat()
     assert records[-1]["overnight_target"] == hold
 

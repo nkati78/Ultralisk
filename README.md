@@ -170,6 +170,23 @@ All data lives under `var/` in the repo, or wherever `ULTRALISK_DATA_DIR` points
 `runs/stocks|options/` (logs, decisions, fills) and `research/`. Paths above are relative to it. Point it outside synced folders such as OneDrive or Dropbox (e.g.
 `C:\UltraliskData`): they upload thousands of cache files and can lock a file while it is written.
 
+### Daily summary, alerts and dashboard
+
+After each trading day Ultralisk sends a summary to your phone (equity and the day's change, orders filled,
+fill cost against the decision prices, what it holds overnight, any problems) and rebuilds a dashboard,
+`runs/stocks/dashboard.html`: equity against QQQ and SPY held over the same days, a row per day and every fill.
+A failed order or an aborted day is pushed at once, marked urgent. Alerts use [ntfy](https://ntfy.sh)
+(free; install the app and subscribe to a topic):
+
+```
+# user env var ULTRALISK_NTFY_TOPIC = a long random topic name (anyone who knows it can read the alerts)
+# optional ULTRALISK_NTFY_SERVER for a self-hosted ntfy server
+python -m ultralisk.report --open             # rebuild the dashboard and open it
+python -m ultralisk.report --summary 2026-12-15   # print one day's summary
+```
+
+No alerts without the topic. A day that never starts (machine off) sends nothing, so a missing summary is the sign.
+
 Index members come from the SPY and QQQ holdings files, saved daily under `captured/` with the sampled
 live spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-only toolsets).
 
@@ -196,7 +213,9 @@ src/ultralisk/
   data/        Data provider protocols, Alpaca live and history providers, index membership, ETF holdings, data folder layout (paths.py), local store, test dummy
                (plus the legacy event-engine feed)
   core/        Event types (used by the intraday session) and the legacy event engine
-  execution/   Alpaca broker adapter (plus the legacy broker interface)
+  execution/   Alpaca and TradeStation broker adapters (plus the legacy broker interface)
+  live.py      The unattended live trading day
+  report.py    End-of-day summary, phone alerts and the dashboard
 ```
 
 ## Development

@@ -32,7 +32,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
-from ultralisk import strategies
+from ultralisk import report, strategies
 from ultralisk.data.alpaca import EASTERN, AlpacaCredentials, AlpacaDataProvider
 from ultralisk.data.base import DataProvider
 from ultralisk.data.paths import DATA_DIR, DataPaths
@@ -136,8 +136,7 @@ def run_trading_day(
             len(fills),
             f"{sum(slippage) / len(slippage):.2f}" if slippage else "n/a",
         )
-    account = broker.account()
-    log.info("close: equity %.2f, cash %.2f, positions %s", account.equity, account.cash, broker.positions())
+    _log_close(broker, strategy.name, dry_run, now(), journal)
 
 
 FLATTEN_BEFORE_CLOSE = timedelta(minutes=1)
@@ -205,8 +204,15 @@ def run_noise_day(
         slippage = [f["slippage_bps"] for f in fills if f["slippage_bps"] is not None]
         log.info("fills: %d of %d orders filled, mean slippage %s bps", sum(1 for f in fills if f["filled_quantity"] > 0), len(fills),
                  f"{sum(slippage) / len(slippage):.2f}" if slippage else "n/a")
-    account = broker.account()
-    log.info("close: equity %.2f, cash %.2f, positions %s", account.equity, account.cash, broker.positions())
+    _log_close(broker, strategy.name, dry_run, now(), journal)
+
+
+def _log_close(broker: Broker, strategy: str, dry_run: bool, at: datetime, journal: Path) -> None:
+    """The day's last journal line: equity, cash and positions after the close."""
+    account, positions = broker.account(), broker.positions()
+    log.info("close: equity %.2f, cash %.2f, positions %s", account.equity, account.cash, positions)
+    _append(journal, {"time": at.isoformat(), "strategy": strategy, "close": True, "dry_run": dry_run,
+                      "equity": account.equity, "cash": account.cash, "positions": positions})
 
 
 def _noise_check(
@@ -300,6 +306,7 @@ def _send(broker: Broker, sym: str, quantity: float, price: float | None, dry_ru
     except Exception as e:
         entry["error"] = str(e)
         log.exception("order failed: %s %s", sym, quantity)
+        report.notify("Ultralisk: order failed", f"{sym} {quantity}: {e}", urgent=True)
     return entry
 
 
@@ -435,8 +442,11 @@ def main(argv: list[str] | None = None) -> int:
             run_noise_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
         else:
             run_trading_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
-    except Exception:
+        if not args.dry_run:
+            report.finish_day(args.strategy, datetime.now(EASTERN).date())
+    except Exception as e:
         log.exception("trading day aborted")
+        report.notify("Ultralisk: trading day aborted", f"{type(e).__name__}: {e}\nThe scheduler restarts it up to 3 times.", urgent=True)
         return 1  # non-zero lets the scheduler restart it; positions are read back from Alpaca
     return 0
 

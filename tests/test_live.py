@@ -130,6 +130,8 @@ def test_every_decision_is_journaled_with_its_inputs_and_orders(tmp_path: Path) 
     run_trading_day(FakeLiveProvider(), FakeBroker(), REBOUND, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
 
     records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
+    close = records.pop()  # the day's last line: equity and positions after the close
+    assert close["close"] and close["equity"] > 0 and not close["dry_run"]
     assert len(records) == len(decision_times(_at(9, 30), _at(16, 0)))
     first = records[0]
     assert first["time"] == _at(9, 35).isoformat() and first["equity"] == 10_000.0 and first["shares"] == {}

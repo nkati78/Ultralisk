@@ -1,4 +1,4 @@
-"""The end-of-day summary, alerts and dashboard, read from a live run's records."""
+"""The day summary and dashboard, read from a live run's records."""
 
 import json
 from datetime import date
@@ -58,20 +58,6 @@ def test_summary_reports_the_change_from_the_previous_close_and_fill_cost(record
     assert "Holding 200 TQQQ" in report.day_summary(days[0], None)
 
 
-def test_notify_sends_only_with_a_topic_and_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    sent = []
-    monkeypatch.delenv("ULTRALISK_NTFY_TOPIC", raising=False)
-    assert not report.notify("t", "m", send=sent.append)
-    monkeypatch.setenv("ULTRALISK_NTFY_TOPIC", "topic123")
-    assert report.notify("Title", "body", urgent=True, send=sent.append)
-    assert sent[0].full_url == "https://ntfy.sh/topic123" and sent[0].data == b"body"
-    assert sent[0].get_header("Priority") == "high"
-
-    def fail(_: object) -> None:
-        raise OSError("offline")
-    assert not report.notify("t", "m", send=fail)
-
-
 def test_dashboard_compares_with_benchmarks_over_the_same_days(records: Path) -> None:
     days = report.load_days(records, "s")
     bench = {"QQQ": {date(2026, 12, 11): 100.0, DAY1: 102.0, DAY2: 101.0}, "SPY": {date(2026, 12, 11): 50.0, DAY1: 50.5, DAY2: 50.5}}
@@ -89,5 +75,4 @@ def test_finish_day_never_raises(records: Path, monkeypatch: pytest.MonkeyPatch)
     def broken(*_: object) -> None:
         raise RuntimeError("no network")
     monkeypatch.setattr(report, "write_dashboard", broken)
-    report.finish_day("s", DAY2, records)
-    report.finish_day("s", date(2026, 12, 25), records)  # no record that day: nothing to do
+    report.finish_day("s", records)

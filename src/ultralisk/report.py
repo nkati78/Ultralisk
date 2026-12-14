@@ -1,4 +1,4 @@
-"""How live trading is going: phone alerts, the end-of-day summary and the dashboard.
+"""How live trading is going: the dashboard and a day's summary.
 
     python -m ultralisk.report                    # rebuild the dashboard for the live strategy
     python -m ultralisk.report --strategy NAME    # another strategy's days
@@ -9,10 +9,6 @@ Everything is read from the live run's records under `<data dir>/runs/stocks/`: 
 (`fills/<day>.json`) and the log (`logs/<day>.log`; days before the journal's close line existed
 take the closing equity from the log). The dashboard is one self-contained HTML file,
 `runs/stocks/dashboard.html`, compared with QQQ and SPY closes from Alpaca.
-
-Alerts go to ntfy (https://ntfy.sh, a free push service with a phone app) when the user env var
-`ULTRALISK_NTFY_TOPIC` is set; anyone who knows the topic name can read it, so pick a long random one.
-`ULTRALISK_NTFY_SERVER` points at a self-hosted server instead. Unset: no alerts.
 """
 
 import argparse
@@ -20,12 +16,9 @@ import ast
 import html
 import json
 import logging
-import os
 import re
 import sys
-import urllib.request
 import webbrowser
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -38,29 +31,6 @@ log = logging.getLogger("ultralisk.report")
 BENCHMARKS = ("QQQ", "SPY")
 _CLOSE_LOG = re.compile(r" close: equity ([\d.]+), cash [\d.-]+, positions (\{.*\})")
 _PROBLEM_LOG = re.compile(r" (WARNING|ERROR) (.*)")
-
-
-# --- alerts ---
-
-
-def notify(title: str, message: str, urgent: bool = False,
-           send: Callable[[urllib.request.Request], Any] = lambda r: urllib.request.urlopen(r, timeout=10)) -> bool:
-    """Push `message` to the phone. Returns whether it was sent. Never raises: an alert that
-    can't be delivered must not stop a trading day."""
-    topic = os.environ.get("ULTRALISK_NTFY_TOPIC")
-    if not topic:
-        return False
-    server = os.environ.get("ULTRALISK_NTFY_SERVER", "https://ntfy.sh").rstrip("/")
-    request = urllib.request.Request(
-        f"{server}/{topic}", data=message.encode("utf-8"), method="POST",
-        headers={"Title": title, "Priority": "high" if urgent else "default", "Tags": "warning" if urgent else "chart_with_upwards_trend"},
-    )
-    try:
-        send(request)
-        return True
-    except Exception:
-        log.exception("could not send the alert %r", title)
-        return False
 
 
 # --- one day's records ---
@@ -125,7 +95,7 @@ def slippage_dollars(fill: dict[str, Any]) -> float:
 
 
 def day_summary(today: Day, previous_close: float | None) -> str:
-    """A few lines for the phone: equity and the day's change, trades, fill cost, problems."""
+    """A few lines: equity and the day's change, trades, fill cost, problems."""
     start = previous_close or today.first_equity
     lines = []
     if today.close_equity is not None:
@@ -332,18 +302,13 @@ def write_dashboard(strategy: str, data_dir: Path = DATA_DIR) -> Path:
     return path
 
 
-def finish_day(strategy: str, day: date, data_dir: Path = DATA_DIR) -> None:
-    """After a live day: push its summary and rebuild the dashboard. Never raises, so a report
-    problem can't make the scheduler rerun a finished trading day."""
+def finish_day(strategy: str, data_dir: Path = DATA_DIR) -> None:
+    """After a live day: rebuild the dashboard. Never raises, so a report problem can't make the
+    scheduler rerun a finished trading day."""
     try:
-        days = [d for d in load_days(data_dir, strategy) if d.day <= day]
-        if not days or days[-1].day != day:
-            return  # market closed: nothing traded
-        notify(f"Ultralisk {day.isoformat()}", day_summary(days[-1], days[-2].close_equity if len(days) > 1 else None),
-               urgent=bool(days[-1].problems))
         log.info("dashboard: %s", write_dashboard(strategy, data_dir))
     except Exception:
-        log.exception("end-of-day report failed")
+        log.exception("dashboard update failed")
 
 
 def main(argv: list[str] | None = None) -> int:

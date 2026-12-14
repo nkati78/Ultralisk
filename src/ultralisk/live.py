@@ -306,7 +306,6 @@ def _send(broker: Broker, sym: str, quantity: float, price: float | None, dry_ru
     except Exception as e:
         entry["error"] = str(e)
         log.exception("order failed: %s %s", sym, quantity)
-        report.notify("Ultralisk: order failed", f"{sym} {quantity}: {e}", urgent=True)
     return entry
 
 
@@ -443,10 +442,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             run_trading_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
         if not args.dry_run:
-            report.finish_day(args.strategy, datetime.now(EASTERN).date())
-    except Exception as e:
+            report.finish_day(args.strategy)
+    except Exception:
         log.exception("trading day aborted")
-        report.notify("Ultralisk: trading day aborted", f"{type(e).__name__}: {e}\nThe scheduler restarts it up to 3 times.", urgent=True)
         return 1  # non-zero lets the scheduler restart it; positions are read back from Alpaca
     return 0
 

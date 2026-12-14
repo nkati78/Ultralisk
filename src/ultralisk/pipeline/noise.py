@@ -136,9 +136,10 @@ def vwap(rows: list[Row]) -> float | None:
 SHARE_DECIMALS = 6  # fractional quantities, as Alpaca accepts them
 
 
-def target_shares(side: int, size: float, equity: float, price: float) -> float:
-    """Shares for `size` x equity on `side`, rounded down: a long to 6 decimals, a short to whole shares."""
+def target_shares(side: int, size: float, equity: float, price: float, fractional: bool = True) -> float:
+    """Shares for `size` x equity on `side`, rounded down: a long to 6 decimals (whole shares unless
+    `fractional`), a short to whole shares."""
     n = size * equity / price
-    if side > 0:
+    if side > 0 and fractional:
         return math.floor(n * 10**SHARE_DECIMALS) / 10**SHARE_DECIMALS
     return side * math.floor(n)

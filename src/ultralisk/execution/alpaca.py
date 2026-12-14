@@ -36,6 +36,8 @@ ORDERS_PER_PAGE = 500  # Alpaca's maximum
 
 
 class AlpacaBroker:
+    fractional = True
+
     def __init__(self, trading_client: Any) -> None:
         self._client = trading_client
 

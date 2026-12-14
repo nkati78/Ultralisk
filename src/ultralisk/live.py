@@ -3,6 +3,7 @@
     python -m ultralisk.live            # trade the live strategy (paper unless ALPACA_PAPER_TRADE=false)
     python -m ultralisk.live --dry-run  # decide and log orders, send nothing
     python -m ultralisk.live --strategy NAME  # trade another registered strategy
+    python -m ultralisk.live --broker tradestation  # orders at TradeStation (simulated unless TRADESTATION_SIM=false)
 
 A noise-momentum strategy (pipeline/noise.py, e.g. noise_qqq) runs its own day: pre-market noise
 bands from the previous sessions' 1-minute bars, a check every 30 minutes from 10:00, market
@@ -37,6 +38,7 @@ from ultralisk.data.base import DataProvider
 from ultralisk.data.paths import DATA_DIR, DataPaths
 from ultralisk.data.store import LocalStore
 from ultralisk.execution.alpaca import AccountSummary, AlpacaBroker, OrderRecord
+from ultralisk.execution.tradestation import TradeStationBroker, TradeStationCredentials
 from ultralisk.pipeline import noise
 from ultralisk.pipeline.intraday import decide_orders
 from ultralisk.pipeline.state import PipelineState
@@ -65,6 +67,8 @@ class NoiseLiveProvider(Protocol):
 
 
 class Broker(Protocol):
+    fractional: bool  # False: whole shares only (noise strategies size longs in whole shares too)
+
     def account(self) -> AccountSummary: ...
 
     def positions(self) -> dict[str, float]: ...
@@ -238,7 +242,7 @@ def _noise_check(
     new = noise.decide(side, price, upper, lower, vwap, strategy.long_short)
     record |= {"vwap": vwap, "upper": upper, "lower": lower, "side": side, "new_side": new, "orders": []}
     if new != side:
-        target = noise.target_shares(new, levels.size, equity, traded_price)
+        target = noise.target_shares(new, levels.size, equity, traded_price, broker.fractional)
         steps = [-held, target] if held and target and (held > 0) != (target > 0) else [target - held]  # never cross zero in one order
         for n, quantity in enumerate(q for q in steps if q):
             if n and not dry_run:
@@ -273,7 +277,7 @@ def _noise_close(
     price = provider.latest_prices([sym]).get(sym) if strategy.overnight else None
     if price:
         equity = broker.account().equity
-        target = noise.target_shares(1, strategy.overnight, equity, price)
+        target = noise.target_shares(1, strategy.overnight, equity, price, broker.fractional)
         record |= {"equity": equity, "price": price, "overnight_target": target}
     elif strategy.overnight:
         log.warning("no live price for %s at the close; going flat instead of holding overnight", sym)
@@ -405,6 +409,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run one live trading day on Alpaca.")
     parser.add_argument("--dry-run", action="store_true", help="decide and log orders without sending them")
     parser.add_argument("--strategy", choices=sorted(strategies.STRATEGIES), default=strategies.LIVE_STRATEGY)
+    parser.add_argument("--broker", choices=["alpaca", "tradestation"], default="alpaca",
+                        help="where orders go (prices always come from Alpaca)")
     args = parser.parse_args(argv)
 
     log_dir = DataPaths().runs("stocks") / "logs"
@@ -416,14 +422,19 @@ def main(argv: list[str] | None = None) -> int:
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
     _keep_awake()
-    mode = "paper" if AlpacaCredentials.from_env().paper else "LIVE MONEY"
-    log.info("starting: %s account, %s, strategy %s", mode, "dry run" if args.dry_run else "trading", args.strategy)
+    if args.broker == "tradestation":
+        paper = TradeStationCredentials.from_env().sim
+    else:
+        paper = AlpacaCredentials.from_env().paper
+    log.info("starting: %s %s account, %s, strategy %s", args.broker, "paper" if paper else "LIVE MONEY",
+             "dry run" if args.dry_run else "trading", args.strategy)
     try:
         strategy = strategies.STRATEGIES[args.strategy]
+        broker: Broker = TradeStationBroker.from_env() if args.broker == "tradestation" else AlpacaBroker.from_env()
         if isinstance(strategy, noise.NoiseMomentum):
-            run_noise_day(AlpacaDataProvider.from_env(), AlpacaBroker.from_env(), strategy, dry_run=args.dry_run)
+            run_noise_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
         else:
-            run_trading_day(AlpacaDataProvider.from_env(), AlpacaBroker.from_env(), strategy, dry_run=args.dry_run)
+            run_trading_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
     except Exception:
         log.exception("trading day aborted")
         return 1  # non-zero lets the scheduler restart it; positions are read back from Alpaca

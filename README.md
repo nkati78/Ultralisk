@@ -149,6 +149,7 @@ process stops, positions stay at Alpaca and are read back on restart.
 python -m ultralisk.live --dry-run     # one day: decide and log orders, send nothing
 python -m ultralisk.live               # one day: trade (paper unless ALPACA_PAPER_TRADE=false)
 python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: tidewater_qqq_to_tqqq)
+python -m ultralisk.live --broker tradestation   # orders at TradeStation instead (see below)
 
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          # run every weekday (admin PowerShell)
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  # stop scheduling
@@ -171,6 +172,18 @@ All data lives under `var/` in the repo, or wherever `ULTRALISK_DATA_DIR` points
 
 Index members come from the SPY and QQQ holdings files, saved daily under `captured/` with the sampled
 live spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-only toolsets).
+
+## TradeStation (broker for real money; not yet tested against the API)
+
+`--broker tradestation` sends orders to TradeStation; prices still come from Alpaca. TradeStation has no
+fractional shares, so positions are sized in whole shares. Set up once:
+
+```
+# user env vars: TRADESTATION_CLIENT_ID, TRADESTATION_CLIENT_SECRET (your API key)
+python -m ultralisk.execution.tradestation login   # browser sign-in; stores TRADESTATION_REFRESH_TOKEN
+# optional: TRADESTATION_ACCOUNT_ID (default: your only margin account)
+# TRADESTATION_SIM=false only to trade real money (default: simulated account)
+```
 
 ## Layout
 

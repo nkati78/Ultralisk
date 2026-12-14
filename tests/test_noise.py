@@ -190,8 +190,9 @@ class Clock:
 
 
 class FakeShortBroker:
-    def __init__(self, provider: FakeNoiseProvider, cash: float = 10_000.0) -> None:
+    def __init__(self, provider: FakeNoiseProvider, cash: float = 10_000.0, fractional: bool = True) -> None:
         self.provider = provider
+        self.fractional = fractional
         self.cash = cash
         self.shares: dict[str, float] = {"AAPL": 5.0}  # another strategy's holding: left alone
         self.orders: list[tuple[str, float]] = []
@@ -266,6 +267,18 @@ def test_live_overnight_sells_the_hold_at_the_open_and_buys_it_back_before_the_c
     records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
     assert records[0]["open_sale"] and records[0]["time"] == _at(9, 30).isoformat()
     assert records[-1]["overnight_target"] == hold
+
+
+def test_live_day_sizes_in_whole_shares_at_a_broker_without_fractions(tmp_path: Path) -> None:
+    clock = Clock(_at(8, 45))
+    provider = FakeNoiseProvider(_quiet(100.0, 0.1), clock)  # no intraday trade
+    broker = FakeShortBroker(provider, cash=5_000.0, fractional=False)
+    broker.shares["QQQ"] = 50.0  # last night's hold
+
+    run_noise_day(provider, broker, NOISE_QQQ_OVERNIGHT, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
+
+    price = 100.0 + 0.1 * 388 / 389
+    assert broker.orders == [("QQQ", -50.0), ("QQQ", math.floor(10_000.0 / price))]
 
 
 def test_live_day_does_nothing_on_a_holiday(tmp_path: Path) -> None:

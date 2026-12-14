@@ -32,7 +32,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
-from ultralisk import report, strategies
+from ultralisk import strategies
 from ultralisk.data.alpaca import EASTERN, AlpacaCredentials, AlpacaDataProvider
 from ultralisk.data.base import DataProvider
 from ultralisk.data.paths import DATA_DIR, DataPaths
@@ -441,8 +441,6 @@ def main(argv: list[str] | None = None) -> int:
             run_noise_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
         else:
             run_trading_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
-        if not args.dry_run:
-            report.finish_day(args.strategy)
     except Exception:
         log.exception("trading day aborted")
         return 1  # non-zero lets the scheduler restart it; positions are read back from Alpaca

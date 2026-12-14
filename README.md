@@ -170,17 +170,6 @@ All data lives under `var/` in the repo, or wherever `ULTRALISK_DATA_DIR` points
 `runs/stocks|options/` (logs, decisions, fills) and `research/`. Paths above are relative to it. Point it outside synced folders such as OneDrive or Dropbox (e.g.
 `C:\UltraliskData`): they upload thousands of cache files and can lock a file while it is written.
 
-### Dashboard
-
-After each trading day Ultralisk rebuilds `runs/stocks/dashboard.html`: equity against QQQ and SPY held over
-the same days, a row per day (return, orders filled, fill cost against the decision prices, overnight holding,
-problems) and every fill.
-
-```
-python -m ultralisk.report --open             # rebuild the dashboard and open it
-python -m ultralisk.report --summary 2026-12-15   # print one day's summary
-```
-
 Index members come from the SPY and QQQ holdings files, saved daily under `captured/` with the sampled
 live spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-only toolsets).
 
@@ -209,7 +198,6 @@ src/ultralisk/
   core/        Event types (used by the intraday session) and the legacy event engine
   execution/   Alpaca and TradeStation broker adapters (plus the legacy broker interface)
   live.py      The unattended live trading day
-  report.py    The live dashboard and day summaries
 ```
 
 ## Development

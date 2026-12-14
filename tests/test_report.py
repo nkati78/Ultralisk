@@ -46,6 +46,7 @@ def test_days_come_from_the_journal_with_the_log_for_older_closes(records: Path)
     assert [d.day for d in days] == [DAY1, DAY2]  # other strategies and dry runs left out
     assert (days[0].close_equity, days[0].positions) == (10_100.0, {"TQQQ": 200.0})
     assert (days[1].first_equity, days[1].close_equity, days[1].positions) == (10_100.0, 9_999.0, {})
+    assert not days[0].in_progress and not days[1].in_progress
     assert days[1].problems == ["order TQQQ 5.0: rejected", "no live price or open for QQQ; skipping this check"]
 
 

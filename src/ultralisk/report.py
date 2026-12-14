@@ -46,6 +46,7 @@ class Day:
     fills: list[dict[str, Any]] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)  # order errors and the log's warnings/errors
     dry_run: bool = False
+    in_progress: bool = False  # no close yet: close_equity is the latest equity the journal saw
 
 
 def load_day(data_dir: Path, day: date) -> Day | None:
@@ -77,6 +78,9 @@ def load_day(data_dir: Path, day: date) -> Day | None:
                 result.close_equity, result.positions = float(m.group(1)), ast.literal_eval(m.group(2))
             if (m := _PROBLEM_LOG.search(line)) and not m.group(2).startswith("order failed"):  # order errors are listed above
                 result.problems.append(m.group(2))
+    if result.close_equity is None:
+        result.close_equity = next((r["equity"] for r in reversed(records) if r.get("equity") is not None), None)
+        result.in_progress = True
     return result
 
 
@@ -155,7 +159,7 @@ def dashboard_html(strategy: str, days: list[Day], bench: dict[str, dict[date, f
     bps = [f["slippage_bps"] for f in fills if f.get("slippage_bps") is not None]
     last = days[-1]
     tiles = [
-        ("Equity", f"${last.close_equity:,.2f}" if last.close_equity else "–", f"after {len(days)} day(s), from ${days[0].first_equity:,.2f}" if days[0].first_equity else ""),
+        ("Equity so far" if last.in_progress else "Equity", f"${last.close_equity:,.2f}" if last.close_equity else "–", f"after {len(days)} day(s), from ${days[0].first_equity:,.2f}" if days[0].first_equity else ""),
         ("Account", _fmt_pct(final["Account"] - 1 if final["Account"] else None), "since the start"),
         *((sym, _fmt_pct(final[sym] - 1 if final.get(sym) else None), "same days, held") for sym in BENCHMARKS if sym in series),
         ("Fill cost", f"{sum(bps) / len(bps):+.1f} bps" if bps else "–", f"avg of {len(bps)} fills vs decision price, {_money(sum(map(slippage_dollars, fills)))} total"),
@@ -170,7 +174,7 @@ def dashboard_html(strategy: str, days: list[Day], bench: dict[str, dict[date, f
         filled = [f for f in d.fills if f.get("filled_quantity")]
         day_bps = [f["slippage_bps"] for f in filled if f.get("slippage_bps") is not None]
         rows.append("<tr>" + "".join(f"<td>{c}</td>" for c in [
-            d.day.isoformat(), f"${d.close_equity:,.2f}" if d.close_equity else "–",
+            d.day.isoformat() + (" (so far)" if d.in_progress else ""), f"${d.close_equity:,.2f}" if d.close_equity else "–",
             *(_fmt_pct(change(name, i)) for name in ("Account", *BENCHMARKS)), f"{len(filled)}/{len(d.fills)}",
             f"{sum(day_bps) / len(day_bps):+.1f}" if day_bps else "–",
             esc(", ".join(f"{q:g} {s}" for s, q in d.positions.items() if q) or "flat"),
@@ -282,14 +286,24 @@ svg.addEventListener("pointerleave", () => {{ hair.setAttribute("visibility", "h
 
 
 def benchmark_closes(days: list[Day]) -> dict[str, dict[date, float]]:
-    """QQQ and SPY adjusted daily closes from Alpaca over the days, plus the close before the first."""
-    from ultralisk.data.alpaca import AlpacaDataProvider
+    """QQQ and SPY adjusted daily closes from Alpaca over the days, plus the close before the first.
+    The free data plan serves a day's bar only once it is 15 minutes old, so a session that hasn't
+    reached that point (the dashboard built at the close) takes the latest IEX trade instead."""
+    from ultralisk.data.alpaca import EASTERN, AlpacaDataProvider
+    from ultralisk.live import SIP_DELAY
 
     provider = AlpacaDataProvider.from_env()
     sessions = provider.trading_days(days[0].day - timedelta(days=10), days[-1].day)
     sessions = sessions[max(0, sessions.index(days[0].day) - 1):] if days[0].day in sessions else sessions
-    closes = provider.prices(list(BENCHMARKS), sessions[-1], len(sessions))
-    return {sym: dict(zip(sessions[-len(c):], c)) for sym, c in closes.items()}
+    hours = provider.market_hours(sessions[-1])
+    live = hours is not None and datetime.now(EASTERN) < hours[1] + SIP_DELAY
+    settled = sessions[:-1] if live else sessions
+    closes = provider.prices(list(BENCHMARKS), settled[-1], len(settled))
+    result = {sym: dict(zip(settled[-len(c):], c)) for sym, c in closes.items()}
+    if live:
+        for sym, price in provider.latest_prices(list(BENCHMARKS)).items():
+            result[sym][sessions[-1]] = price
+    return result
 
 
 def write_dashboard(strategy: str, data_dir: Path = DATA_DIR) -> Path:

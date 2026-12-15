@@ -90,6 +90,12 @@ read, and days whose return isn't real (unadjusted spin-offs, share-class change
 listed in `src/ultralisk/data/price_breaks.csv`; the backtest treats the stock as a new security from
 such a day.
 
+Economic data comes from FRED (the St. Louis Fed's free API): today, the dates of the 08:30 ET
+releases (CPI, PPI, jobs report, retail sales, GDP) in `src/ultralisk/data/release_dates.csv`, used
+by the release-exit studies. Get a free key at fredaccount.stlouisfed.org ("API Keys"), set it as the
+user env var `FRED_API_KEY`, and regenerate with `python scripts/fetch_release_dates.py`. Only scripts
+that fetch from FRED need the key; the committed CSV is enough to run the studies.
+
 Each decision uses the last trade before its time and fills at the first trade after it, paying
 half the stock's average quoted spread. `DummyDataProvider` (synthetic data) is only a fixture
 for the unit tests.

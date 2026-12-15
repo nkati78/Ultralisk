@@ -95,6 +95,8 @@ releases (CPI, PPI, jobs report, retail sales, GDP) in `src/ultralisk/data/relea
 by the release-exit studies. Get a free key at fredaccount.stlouisfed.org ("API Keys"), set it as the
 user env var `FRED_API_KEY`, and regenerate with `python scripts/fetch_release_dates.py`. Only scripts
 that fetch from FRED need the key; the committed CSV is enough to run the studies.
+`python scripts/download_fred.py` downloads daily series into `market/macro/` (default: VIX and VXN,
+the Nasdaq-100's VIX, daily closes).
 
 Each decision uses the last trade before its time and fills at the first trade after it, paying
 half the stock's average quoted spread. `DummyDataProvider` (synthetic data) is only a fixture

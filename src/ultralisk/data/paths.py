@@ -1,9 +1,10 @@
 """Where Ultralisk keeps data on disk. Every module gets its folders from here.
 
     <data dir>/                         ULTRALISK_DATA_DIR (default: var/ in the repo, gitignored)
-      market/                           downloads that can be rebuilt from Alpaca
+      market/                           downloads that can be rebuilt (Alpaca; FRED for macro)
         stocks/  daily  bars5  bars1  spreads  extended (QQQ and TQQQ pre/after-hours bars, pre-market spreads)
         options/ SPY  QQQ
+        macro/                          FRED daily series, one file each (e.g. VIXCLS, VXNCLS), both sides
         logs/                           download logs
       captured/                         collected live, can't be re-downloaded: back it up
         holdings  live_spreads
@@ -34,6 +35,10 @@ class DataPaths:
     @property
     def option_market(self) -> Path:
         return self.root / "market" / "options"
+
+    @property
+    def macro(self) -> Path:
+        return self.root / "market" / "macro"
 
     @property
     def captured(self) -> Path:

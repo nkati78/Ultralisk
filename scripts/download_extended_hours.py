@@ -57,7 +57,8 @@ def main() -> None:
             continue
         bars = client.get_stock_bars(StockBarsRequest(
             symbol_or_symbols=symbol, timeframe=TimeFrame.Minute, feed=DataFeed.SIP, adjustment=Adjustment.ALL,
-            start=datetime(year, 1, 1, tzinfo=timezone.utc), end=datetime(year + 1, 1, 1, tzinfo=timezone.utc),
+            start=datetime(year, 1, 1, tzinfo=timezone.utc),
+            end=min(datetime(year + 1, 1, 1, tzinfo=timezone.utc), datetime.now(timezone.utc) - timedelta(minutes=16)),
         )).data.get(symbol, [])
         with gzip.open(path, "wt") as f:
             json.dump([[b.timestamp.isoformat(), b.open, b.high, b.low, b.close, b.volume] for b in bars], f)

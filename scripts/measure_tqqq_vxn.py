@@ -1,7 +1,7 @@
 """TQQQ Tidewater with the overnight hold shrunk when the Nasdaq-100's expected volatility is high (stock trial 48).
 
     python scripts/download_fred.py                 # VXNCLS, once
-    python scripts/measure_tqqq_vxn.py [--start 2016-04-01] [--end 2025-12-31]
+    python scripts/measure_tqqq_vxn.py [--start 2016-04-01] [--end 2025-12-31] [--out trial48_vxn.txt]
 
 Declared 2026-12-14 before any result was seen; the idea (shrink or skip the hold when VXN is high) is the
 user's, the exact rule was fixed here before running. VXN is the Nasdaq-100's VIX: the 30-day volatility
@@ -24,7 +24,13 @@ worst drawdown 10+ points smaller. Pass (as trials 43-47, the user judging on re
 annual return above the plain 07:00 exit's in the same run, Sharpe no more than 0.2 below it. Expected
 to fail that on return while improving risk; a result to weigh, not a rule to adopt on its own.
 
-Output also saved to <data dir>/research/trial48_vxn.txt.
+Output also saved to <data dir>/research/trial48_vxn.txt (or --out).
+
+Trial 50 (declared 2026-12-15, before running): this script unchanged over 2026-01-01..2026-12-01
+(--out trial50_vxn_2026.txt), after topping up TQQQ's extended-hours bars and spreads for 2026, to put the
+07:00 exits next to trial 49's 2026 check of the 09:30 versions (plain 63.3%, VXN-sized 48.8%). Expected:
+07:00 within ~10 points of 09:30's 63.3% (2026 had fewer large overnight drops than 2022), VXN-sized below
+plain as in trial 49's 2026 (w below 1 on ~70% of nights). A check, not a new verdict: no pass rule.
 """
 
 import argparse
@@ -110,6 +116,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--start", type=date.fromisoformat, default=date(2016, 4, 1))
     parser.add_argument("--end", type=date.fromisoformat, default=date(2025, 12, 31))
+    parser.add_argument("--out", default="trial48_vxn.txt")
     args = parser.parse_args()
     out = io.StringIO()
     with redirect_stdout(out):
@@ -117,7 +124,7 @@ def main() -> None:
     print(out.getvalue())
     research = DataPaths().research
     research.mkdir(parents=True, exist_ok=True)
-    (research / "trial48_vxn.txt").write_text(out.getvalue(), encoding="utf-8")
+    (research / args.out).write_text(out.getvalue(), encoding="utf-8")
 
 
 if __name__ == "__main__":

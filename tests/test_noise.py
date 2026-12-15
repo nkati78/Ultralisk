@@ -128,6 +128,16 @@ def test_backtest_holds_overnight_from_the_close_and_sells_at_the_open() -> None
     assert second.net_exposure == pytest.approx(again * 101.1 / second.nav)
 
 
+def test_backtest_scales_each_nights_hold() -> None:
+    result = run_noise_backtest(FakeMinuteHistory(_quiet(101.0, 0.1)), NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY,
+                                overnight_scale=lambda day: 0.5)
+
+    first = result.daily[0]
+    held = _long(5_000.0 / 100.5)  # half of equity, bought at the last minute's first trade
+    assert first.nav == pytest.approx(10_000.0 - held * 100.5 * 1e-4)
+    assert first.net_exposure == pytest.approx(held * 100.5 / first.nav)
+
+
 def test_backtest_charges_interest_on_overnight_borrowing() -> None:
     strategy = replace(NOISE_QQQ_OVERNIGHT, overnight=2.0)
     result = run_noise_backtest(FakeMinuteHistory(_quiet(101.0, 0.1)), strategy, DAYS[-2], DAY, margin_rate=0.36)

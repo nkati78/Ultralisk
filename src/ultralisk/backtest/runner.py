@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from statistics import mean, stdev
@@ -99,6 +100,7 @@ def run_noise_backtest(
     initial_cash: float = 10_000.0,
     benchmark: str | None = None,
     margin_rate: float = 0.0,  # yearly interest on cash borrowed overnight, charged per calendar day / 360
+    overnight_scale: Callable[[date], float] | None = None,  # day -> multiplier on `overnight` for that night's hold
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
@@ -159,7 +161,8 @@ def run_noise_backtest(
                 if target != shares:
                     trade(target - shares, fill)
         last = fills[-1] or tsession.close
-        overnight = noise.target_shares(1, strategy.overnight, cash + shares * last, last)
+        size = strategy.overnight * (overnight_scale(day) if overnight_scale else 1.0)
+        overnight = noise.target_shares(1, size, cash + shares * last, last)
         if overnight != shares:
             trade(overnight - shares, last)
         close_nav = cash + shares * tsession.close

@@ -1,12 +1,18 @@
-"""Download an ETF's extended-hours data for the pre-market exit studies (stock trials 32: QQQ, 42: TQQQ).
+"""Download an ETF's extended-hours data for the overnight-exit studies (stock trials 32: QQQ, 42-47: TQQQ).
 
     python scripts/download_extended_hours.py [--symbol QQQ] [--start 2016-01-01] [--end 2025-12-31] [--every 2]
+        [--times HH:MM,...] [--days-file FILE]
 
 Writes under <data dir>/market/stocks/extended/:
   <SYMBOL>_<year>.json.gz   adjusted SIP 1-minute bars over the whole day (04:00-20:00 ET; from
                        2026-12-06 also 21:00-04:00), [ISO time, open, high, low, close, volume]
   <SYMBOL>_spreads.json     {day: {"HH:MM": quoted spread in bps}}: the last valid SIP quote in the
-                       window after each of SAMPLE_TIMES, on every `every`-th trading day. Resumable.
+                       window after each of SAMPLE_TIMES (or --times), on every `every`-th trading day
+                       plus any days listed in --days-file (an ISO date first on each line, '#' comments).
+                       Resumable: a day already sampled gets only the times it lacks.
+
+Trials 43-47 (TQQQ) added, with --times: 08:29,08:31,16:30,17:00,17:30,18:00,18:30,19:00,19:30 on the
+every-2nd-day grid, and 08:29,08:31 on every 08:30 release day (--days-file src/ultralisk/data/release_dates.csv).
 """
 
 import argparse
@@ -15,6 +21,7 @@ import json
 import os
 import time as clock
 from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
 
 from alpaca.data.enums import Adjustment, DataFeed
 from alpaca.data.historical import StockHistoricalDataClient
@@ -36,6 +43,8 @@ def main() -> None:
     parser.add_argument("--end", type=date.fromisoformat, default=date(2025, 12, 31))
     parser.add_argument("--every", type=int, default=2)
     parser.add_argument("--symbol", default="QQQ")
+    parser.add_argument("--times", type=lambda v: [time.fromisoformat(t) for t in v.split(",")], default=SAMPLE_TIMES)
+    parser.add_argument("--days-file", type=Path)
     args = parser.parse_args()
     symbol = args.symbol
     folder = DataPaths().stock_market / "extended"
@@ -56,10 +65,19 @@ def main() -> None:
 
     spreads_path = folder / f"{symbol}_spreads.json"
     spreads: dict[str, dict[str, float | None]] = json.loads(spreads_path.read_text()) if spreads_path.exists() else {}
-    days = AlpacaHistoryProvider.from_env().trading_days(args.start, args.end)[::args.every]
-    for n, day in enumerate(d for d in days if d.isoformat() not in spreads):
-        sampled: dict[str, float | None] = {}
-        for at in SAMPLE_TIMES:
+    trading = AlpacaHistoryProvider.from_env().trading_days(args.start, args.end)
+    days = set(trading[::args.every])
+    if args.days_file:
+        fields = [line.split("#")[0].split(",")[0].strip() for line in args.days_file.read_text().splitlines()]
+        listed = {date.fromisoformat(f) for f in fields if f}
+        days |= listed & set(trading)
+    wanted = [t.strftime("%H:%M") for t in args.times]
+    todo = [d for d in sorted(days) if any(t not in spreads.get(d.isoformat(), {}) for t in wanted)]
+    for n, day in enumerate(todo):
+        sampled = spreads.get(day.isoformat(), {})
+        for at in args.times:
+            if at.strftime("%H:%M") in sampled:
+                continue
             start = datetime.combine(day, at, EASTERN)
             for attempt in range(10):
                 try:

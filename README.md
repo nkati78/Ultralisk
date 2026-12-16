@@ -1,12 +1,21 @@
-# Ultralisk
+# Ultralisk Engine
 
-Quant trading system for systematic strategies on stocks/ETFs and on SPY/QQQ options, trading intraday on live prices.
+Ultralisk Engine (package `ultralisk`) is a quant trading system for systematic strategies on stocks/ETFs and on SPY/QQQ options, trading intraday on live prices.
 
 A strategy is `(asset universe, signals, signal combination, objective, constraints)`. Strategies are
 named and registered in `src/ultralisk/strategies.py`; backtests, IC measurement and live trading each
-take `--strategy NAME` (default: `ultralisk_3x`, formerly `tidewater_qqq_to_tqqq`: `ultralisk_1x`'s QQQ decisions with every order in
-TQQQ, on paper from 14 Dec 2026; `ultralisk_1x` (formerly `tidewater`), noise-boundary momentum on QQQ during the day plus QQQ held
-overnight, on paper 8-10 Dec 2026; `noise_qqq`, the same without the overnight hold; `rebound`, long-only 5-day reversal, traded on paper in Dec 2026 and is retired). To try
+take `--strategy NAME`. The main ones:
+
+| Strategy | What it does | Status |
+|---|---|---|
+| `ultralisk_strategy` | `ultralisk_3x` with last night's hold sold at 07:00 ET pre-market | Chosen for real money at TradeStation (not trading yet) |
+| `ultralisk_3x` | `ultralisk_1x`'s QQQ decisions and sizes, every order in TQQQ (3x QQQ) | Default; paper trading on Alpaca since 14 Dec 2026 |
+| `ultralisk_1x` | Noise-boundary momentum on QQQ during the day, plus QQQ held overnight | Paper traded 8-10 Dec 2026 |
+| `ultralisk_2x_margin`, `ultralisk_2x_qld`, `ultralisk_3x_own_bands`, ... | Other leverage routes, tested and not used | Research |
+| `noise_qqq`, `rebound` | The day part alone; long-only 5-day reversal on large caps | Retired |
+
+The `ultralisk_*` strategies were called Tidewater until 15 Dec 2026 (`tidewater`, `tidewater_qqq_to_tqqq`, ...); the
+old names stay registered because the trial log uses them. To try
 an idea, add a new `Strategy` (or `NoiseMomentum`) under a new name rather than editing one that has been traded or tested.
 See [docs/VISION.md](docs/VISION.md) for the target design.
 
@@ -41,14 +50,14 @@ universe -> symbology -> market_data -> screen -> ┬ cost_model
 
 Sizing assumes a ~$10k margin account: no leverage, sale proceeds reusable immediately, no new orders below the $2,000 margin minimum.
 
-### `tidewater`: the strategy on paper
+### `ultralisk_*`: the noise-momentum strategies
 
 A different kind of day for one ETF (QQQ), long or short (`src/ultralisk/pipeline/noise.py`):
 
 1. Pre-market: from the previous 14 sessions' 1-minute bars, the average move from the open at each minute (the "noise area"); the size is min(1, 2% / the last 14 days' daily volatility) of equity.
-2. Every 30 minutes from 10:00: buy if the price is above max(open, yesterday's close) × (1 + noise), sell short if below min(...) × (1 − noise); exit a long below max(upper band, VWAP), a short above min(lower band, VWAP). Whole shares.
-3. One minute before the close, go flat (`noise_qqq`), or for `tidewater` buy QQQ worth 100% of equity (fractional shares; shorts are whole shares, as Alpaca requires; one order for the difference).
-4. `tidewater` only: at 09:30 the next day, sell that overnight hold at the market.
+2. Every 30 minutes from 10:00: buy if the price is above max(open, yesterday's close) × (1 + noise), sell short if below min(...) × (1 − noise); exit a long below max(upper band, VWAP), a short above min(lower band, VWAP). Longs in fractional shares, shorts in whole shares (Alpaca doesn't short fractional shares; TradeStation has no fractions at all).
+3. One minute before the close, go flat (`noise_qqq`), or for the `ultralisk_*` strategies buy the fund worth 100% of equity (one order for the difference).
+4. Next morning, sell that overnight hold: at the 09:30 open, or for `ultralisk_strategy` at 07:00 ET pre-market with a limit order (see TradeStation below).
 
 It only trades its ETF; other holdings in the account are left alone. With `trade_symbol` (`ultralisk_3x`) the bands,
 prices and VWAP still come from QQQ, but the position, sizing and every order are in the other fund (TQQQ).
@@ -66,12 +75,24 @@ python -m ultralisk.backtest download --start 2016-04-01 --end 2026-12-01 --work
 python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01 --workers 4   # optional: 1-minute bars for research (~4 GB: index members, SPY, QQQ and 15 more liquid ETFs), kept separately in market/stocks/bars1
 python -m ultralisk.backtest run --start 2021-12-01 --end 2024-12-31 --strategy rebound --interval 60 --cash 10000
 python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
-python -m ultralisk.backtest run --start 2016-04-01 --end 2024-12-31 --strategy noise_qqq --cash 100000   # needs the 1-minute bars
+python -m ultralisk.backtest run --start 2016-04-01 --end 2024-12-31 --strategy ultralisk_3x   # needs the 1-minute bars
+python scripts/download_extended_hours.py --symbol TQQQ --start 2016-04-01 --end 2026-12-15   # 04:00-20:00 bars and pre-market spreads
+python -m ultralisk.backtest run --start 2016-04-01 --end 2025-12-31 --strategy ultralisk_strategy   # sells the hold at 07:00: needs the extended-hours data
 ```
+
+The caches run to 2026-12-01 for index members and to 2026-12-15 for the ETFs (SPY, QQQ, TQQQ, QLD and the
+basket ETFs): index membership after 2026-12-02 isn't known yet, so stock downloads refuse later days.
+
+Headline results ($10k, half-spread costs, compounded a year, 22 Apr 2016 - 31 Dec 2025; SPY 14.8%, Sharpe 0.87):
+`ultralisk_1x` 25.7%, Sharpe 1.51; `ultralisk_3x` 69.1%, Sharpe 1.35, worst drawdown 64%; `ultralisk_strategy`
+70.5%, Sharpe 1.45, worst drawdown 57%. In 2026 to 15 Dec: `ultralisk_strategy` +49%, SPY +2%. Every trial, failures
+included, is in [docs/STOCKS.md](docs/STOCKS.md).
 
 Research periods are fixed in `src/ultralisk/backtest/periods.py`: tune on in-sample (Apr 2016 –
 2024) only, check on validation (2025), open the holdout (Jan – Sep 2026) once. Measure a signal's
-predictive power with `python scripts/measure_ic.py in_sample --strategy rebound`.
+predictive power with `python scripts/measure_ic.py in_sample --strategy rebound`. Studies that aren't
+registered strategies (overnight exits, VXN-sized holds, release mornings, weekend holds) are scripts in
+`scripts/measure_*.py`, each with its hypothesis and expected result in the docstring, written before it ran.
 
 Every backtest run and IC measurement is appended to `research/trials.jsonl` (the strategy and its
 parameters, dates, research periods touched, settings, results, git commit), failures included, and
@@ -96,7 +117,7 @@ by the release-exit studies. Get a free key at fredaccount.stlouisfed.org ("API 
 user env var `FRED_API_KEY`, and regenerate with `python scripts/fetch_release_dates.py`. Only scripts
 that fetch from FRED need the key; the committed CSV is enough to run the studies.
 `python scripts/download_fred.py` downloads daily series into `market/macro/` (default: VIX and VXN,
-the Nasdaq-100's VIX, daily closes).
+the Nasdaq-100's VIX, daily closes), used by the VXN-sized hold studies; no strategy uses them yet.
 
 Each decision uses the last trade before its time and fills at the first trade after it, paying
 half the stock's average quoted spread. `DummyDataProvider` (synthetic data) is only a fixture
@@ -145,7 +166,7 @@ provider = AlpacaDataProvider.from_env()   # calendar, daily bars, sampled sprea
 broker = AlpacaBroker.from_env()           # account, positions, market orders (never short)
 ```
 
-How it runs in production: Ultralisk is a Python process that calls Alpaca's APIs directly. Before
+How it runs in production: Ultralisk Engine is a Python process that calls Alpaca's APIs directly. Before
 the open it runs the pre-market pipeline; then every 5 minutes it polls live prices, reads positions
 back from Alpaca, decides, and sends market orders, which Alpaca executes. Alpaca holds the cash and
 shares. The MCP server is not in this path: it only lets Claude read the account in chat. If the
@@ -163,8 +184,8 @@ powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          #
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  # stop scheduling
 ```
 
-The scheduled task starts at 08:45 ET each weekday; Ultralisk exits on holidays and stops at the close
-(including 13:00 early closes); `tidewater` sells last night's QQQ at 09:30, checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close. Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
+The scheduled task starts at 08:45 ET each weekday; Ultralisk Engine exits on holidays and stops at the close
+(including 13:00 early closes); `ultralisk_3x` sells last night's TQQQ at 09:30, checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close. Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
 (prices, scores, targets, orders) is appended to `runs/stocks/decisions/<date>.jsonl`, and after the close the
 day's orders and fills are read back from Alpaca into `runs/stocks/fills/<date>.json`, with slippage in bps
 against the price seen when deciding. The machine must be on or asleep (the task wakes it);

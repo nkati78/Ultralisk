@@ -19,6 +19,7 @@ intraday trading (its first check is 30 minutes after the open). Backtest only s
 
 import math
 from dataclasses import dataclass
+from datetime import time
 from statistics import pstdev
 
 Row = list[float] | None  # one minute: [open, high, low, close, volume], None if nothing traded
@@ -37,6 +38,7 @@ class NoiseMomentum:
     max_leverage: float = 1.0
     overnight: float = 0.0  # fraction of equity held long from the close to the next open (0: flat overnight)
     trade_symbol: str | None = None  # orders go to this fund instead of `symbol` (signals stay on `symbol`)
+    overnight_exit: time | None = None  # ET time the overnight hold is sold pre-market (None: at the open)
 
     @property
     def traded(self) -> str:

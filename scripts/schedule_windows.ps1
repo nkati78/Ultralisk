@@ -1,20 +1,24 @@
 ﻿# Registers a Windows scheduled task that runs one Ultralisk trading day every weekday.
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1            # install / update
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove    # uninstall
+#   ... schedule_windows.ps1 -Strategy tidewater_qqq_to_tqqq_0700 -Broker tradestation -StartEt 06:45
+#       # a strategy other than LIVE_STRATEGY, orders at TradeStation, started early for a 07:00 pre-market sale
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Options noise_qqq_0dte   # the options side:
 #       a separate task "Ultralisk Options" running python -m ultralisk.options.live --strategy NAME (-Remove works with it too)
-# The task starts at 08:45 US Eastern (converted to this machine's time zone). Ultralisk itself
+# The task starts at 08:45 US Eastern (-StartEt to change it) (converted to this machine's time zone). Ultralisk itself
 # exits on market holidays and stops at the close. It runs as you, whether or not you are logged on
 # (S4U logon: no stored password, no network-share access, which it doesn't need), using the
 # ALPACA_* and ULTRALISK_DATA_DIR environment variables set for your user account. Registering it
 # needs an administrator PowerShell. -Interactive registers the old way instead (only while logged
 # on, no admin needed): a reboot overnight then skips the day until you log on.
 
-param([switch]$Remove, [string]$Options = "", [switch]$Interactive)
+param([switch]$Remove, [string]$Options = "", [switch]$Interactive, [string]$Strategy = "", [string]$Broker = "", [string]$StartEt = "08:45")
 $ErrorActionPreference = "Stop"
 
 $taskName = if ($Options) { "Ultralisk Options" } else { "Ultralisk" }
 $module = if ($Options) { "-m ultralisk.options.live --strategy $Options" } else { "-m ultralisk.live" }
+if (-not $Options -and $Strategy) { $module += " --strategy $Strategy" }
+if (-not $Options -and $Broker) { $module += " --broker $Broker" }
 if ($Remove) {
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
     Write-Output "Removed scheduled task '$taskName'."
@@ -28,7 +32,8 @@ if (-not (Test-Path $python)) { throw "Python not found at $python; create the .
 
 $eastern = [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time")
 # "Unspecified" kind: the clock time is Eastern, not this machine's local time.
-$startEastern = [DateTime]::SpecifyKind([DateTime]::Today.AddHours(8).AddMinutes(45), [DateTimeKind]::Unspecified)
+$hour, $minute = $StartEt.Split(":") | ForEach-Object { [int]$_ }
+$startEastern = [DateTime]::SpecifyKind([DateTime]::Today.AddHours($hour).AddMinutes($minute), [DateTimeKind]::Unspecified)
 $startLocal = [TimeZoneInfo]::ConvertTime($startEastern, $eastern, [TimeZoneInfo]::Local)
 
 $action = New-ScheduledTaskAction -Execute $python -Argument $module -WorkingDirectory $repo
@@ -44,5 +49,5 @@ $logon = if ($Interactive) { "Interactive" } else { "S4U" }
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType $logon -RunLevel Limited
 
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
-    -Description "${taskName}: one trading day on Alpaca (logs in the data dir)" -Force | Out-Null
-Write-Output ("Scheduled '$taskName' weekdays at {0:HH:mm} local (08:45 ET), logon {1}, running {2} {3} in {4}" -f $startLocal, $logon, $python, $module, $repo)
+    -Description "${taskName}: one trading day (logs in the data dir)" -Force | Out-Null
+Write-Output ("Scheduled '$taskName' weekdays at {0:HH:mm} local ({5} ET), logon {1}, running {2} {3} in {4}" -f $startLocal, $logon, $python, $module, $repo, $StartEt)

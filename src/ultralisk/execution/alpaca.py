@@ -82,6 +82,27 @@ class AlpacaBroker:
         ))
         return str(order.id)
 
+    def submit_limit(self, security_id: str, quantity: float, limit_price: float, extended_hours: bool = False) -> str:
+        """Limit order for `quantity` shares (negative = sell), good for the day; with `extended_hours` it can
+        fill in the pre-market and after-hours sessions (Alpaca: limit orders only, from 04:00 ET)."""
+        from alpaca.trading.enums import OrderSide, TimeInForce
+        from alpaca.trading.requests import LimitOrderRequest
+
+        order = self._client.submit_order(LimitOrderRequest(
+            symbol=security_id,
+            qty=abs(quantity),
+            side=OrderSide.BUY if quantity > 0 else OrderSide.SELL,
+            time_in_force=TimeInForce.DAY,
+            limit_price=round(limit_price, 2),
+            extended_hours=extended_hours,
+        ))
+        return str(order.id)
+
+    def bid(self, security_id: str) -> float | None:
+        """None: the free data plan has no real-time quote before the open (IEX's first TQQQ trade on
+        2026-12-14 was at 08:10; SIP is 15 minutes late), so a pre-market sale is left to the open."""
+        return None
+
     def cancel_all(self) -> None:
         """Cancel open stock orders (open option orders belong to the options side)."""
         self._cancel_open(options=False)

@@ -35,6 +35,8 @@ class FakeHttp:
             return {"Balances": [{"Equity": "10250.5", "CashBalance": "-200.25", "BuyingPower": "20500"}]}
         if path.endswith("/positions"):
             return {"Positions": self.positions}
+        if path.startswith("/marketdata/quotes/"):
+            return {"Quotes": [{"Symbol": path.rsplit("/", 1)[1], "Bid": "43.21", "Ask": "43.23"}]}
         if path.endswith("/orders"):
             page = int((params or {}).get("nextToken", "0"))
             reply: dict[str, Any] = {"Orders": self.pages[page]}
@@ -111,3 +113,15 @@ def test_order_history_pages_through_today_and_maps_fills() -> None:
     assert [(r.id, r.side, r.filled_quantity, r.fill_price, r.status) for r in records] == [
         ("1", "buy", 10.0, 50.25, "Filled"), ("2", "sell", 10.0, 50.10, "Filled"),
     ]
+
+
+def test_pre_market_limit_sale_uses_day_plus_and_reads_the_bid() -> None:
+    http = FakeHttp([_position("TQQQ", "230")])
+    broker = TradeStationBroker(http)
+    assert broker.bid("TQQQ") == 43.21
+    broker.submit_limit("TQQQ", -230, 42.99, extended_hours=True)
+    body = next(b for m, _, b in http.calls if m == "POST")
+    assert (body["TradeAction"], body["Quantity"], body["OrderType"], body["LimitPrice"], body["TimeInForce"]) == (
+        "SELL", "230", "Limit", "42.99", {"Duration": "DYP"})
+    with pytest.raises(ValueError):
+        broker.submit_limit("TQQQ", -231, 42.99)  # more than held: would open a short

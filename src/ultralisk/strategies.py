@@ -7,6 +7,7 @@ research/trials.jsonl still names exactly what was run.
 """
 
 from dataclasses import replace
+from datetime import time
 
 from ultralisk.pipeline.noise import NoiseMomentum
 from ultralisk.pipeline.strategy import Strategy
@@ -95,6 +96,15 @@ TIDEWATER_QQQ_TO_TQQQ = replace(
     trade_symbol="TQQQ",
 )
 
+# Trials 42, 50, 52-53: TQQQ Tidewater with the overnight hold sold at 07:00 ET in pre-market instead of at the
+# open (a marketable limit order; whatever doesn't fill is sold at the open). Chosen 2026-12-15 for TradeStation.
+TIDEWATER_QQQ_TO_TQQQ_0700 = replace(
+    TIDEWATER_QQQ_TO_TQQQ,
+    name="tidewater_qqq_to_tqqq_0700",
+    description="TQQQ Tidewater with the overnight hold sold at 07:00 ET pre-market instead of at the open.",
+    overnight_exit=time(7),
+)
+
 # Trials 36-37: the same two versions on QLD (2x daily QQQ).
 TIDEWATER_QLD = replace(TIDEWATER, name="tidewater_qld", description="Tidewater's rule on QLD: bands, size and orders all from QLD.", symbol="QLD")
 TIDEWATER_QQQ_TO_QLD = replace(
@@ -119,7 +129,7 @@ STRATEGIES: dict[str, Strategy | NoiseMomentum] = {
     s.name: s
     for s in [
         REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER, TIDEWATER_5M, TIDEWATER_TQQQ, TIDEWATER_QQQ_TO_TQQQ,
-        TIDEWATER_QLD, TIDEWATER_QQQ_TO_QLD, TIDEWATER_MARGIN_2X,
+        TIDEWATER_QQQ_TO_TQQQ_0700, TIDEWATER_QLD, TIDEWATER_QQQ_TO_QLD, TIDEWATER_MARGIN_2X,
     ]
 }
 

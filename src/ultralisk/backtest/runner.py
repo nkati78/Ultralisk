@@ -1,10 +1,11 @@
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from statistics import mean, stdev
 
 from ultralisk.data.base import BacktestDataProvider, MinuteDataProvider
+from ultralisk.data.extended import ExtendedHours
 from ultralisk.pipeline import noise
 from ultralisk.pipeline.intraday import decide_orders
 from ultralisk.pipeline.portfolio import Portfolio
@@ -101,15 +102,19 @@ def run_noise_backtest(
     benchmark: str | None = None,
     margin_rate: float = 0.0,  # yearly interest on cash borrowed overnight, charged per calendar day / 360
     overnight_scale: Callable[[date], float] | None = None,  # day -> multiplier on `overnight` for that night's hold
+    premarket_sale: Callable[[str, date, time], tuple[float, float] | None] | None = None,  # (price, cost bps); default ExtendedHours().sale
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
     sized from equity at the fill (longs fractional, shorts whole shares); anything held is sold or bought back at the
     first trade of the session's last minute (live flattens one minute before the close). With
     `strategy.overnight`, that last trade instead leaves `overnight` x equity long (fractional shares),
-    sold at the next session's first trade; NAV is marked at each session's last 1-minute close.
+    sold at the next session's first trade (with `strategy.overnight_exit`, at the first pre-market trade from
+    that time, at half that time's sampled spread, else at the open); NAV is marked at each session's last 1-minute close.
     With `strategy.trade_symbol`, decisions use `strategy.symbol`'s prices but the orders, fills,
     sizing, costs and marks are in the traded fund."""
+    if strategy.overnight_exit and premarket_sale is None:
+        premarket_sale = ExtendedHours().sale
     nav = cash = initial_cash
     shares = 0.0
     daily: list[DailyRecord] = []
@@ -146,6 +151,12 @@ def run_noise_backtest(
 
         if cash < 0 and daily:  # interest on last night's borrowing, weekends included
             cash += cash * margin_rate * (day - daily[-1].day).days / 360
+        if shares > 0 and strategy.overnight_exit and premarket_sale and (sale := premarket_sale(strategy.traded, day, strategy.overnight_exit)):
+            price, sale_cost = sale  # the overnight hold, sold before the open
+            cash += shares * price * (1 - sale_cost / 10_000)
+            traded += shares * price
+            n_fills += 1
+            shares = 0.0
         if shares:  # the overnight hold, sold at the open
             trade(-shares, fills[0] or tsession.open)
 

@@ -46,6 +46,9 @@ from ultralisk.pipeline.strategy import Strategy, build_premarket_pipeline
 
 DECISION_INTERVAL = timedelta(minutes=5)
 SHARE_DECIMALS = 6  # fractional share precision sent to the broker
+PREMARKET_LIMIT_BELOW_BID = 0.005  # the pre-market sale's limit: this far under the bid, so it fills at the bid
+PREMARKET_FILL_WAIT_SECONDS = 60  # then cancel; what's left is sold at the open
+PREMARKET_LATE = timedelta(minutes=30)  # a run started later than this after the exit time skips the pre-market sale
 
 log = logging.getLogger("ultralisk.live")
 
@@ -74,6 +77,10 @@ class Broker(Protocol):
     def positions(self) -> dict[str, float]: ...
 
     def submit(self, security_id: str, quantity: float, allow_short: bool = False) -> str: ...
+
+    def submit_limit(self, security_id: str, quantity: float, limit_price: float, extended_hours: bool = False) -> str: ...
+
+    def bid(self, security_id: str) -> float | None: ...  # real-time best bid, outside regular hours too; None if not available
 
     def cancel_all(self) -> None: ...
 
@@ -178,6 +185,11 @@ def run_noise_day(
 
     session_minutes = int((market_close - market_open).total_seconds() // 60)
     checks = noise.check_minutes(session_minutes, strategy.check_minutes)
+    if strategy.overnight and strategy.overnight_exit:
+        exit_at = datetime.combine(today, strategy.overnight_exit, EASTERN)
+        if now() < exit_at + PREMARKET_LATE:
+            sleep_until(exit_at)
+            _noise_premarket_sale(broker, strategy, dry_run, now(), journal, pause)
     if strategy.overnight and now() < market_open + timedelta(minutes=checks[0] + 1):
         sleep_until(market_open)  # a later start leaves any position to the first check's rule
         _noise_open_sale(broker, strategy, dry_run, now(), journal)
@@ -254,6 +266,45 @@ def _noise_check(
             if n and not dry_run:
                 _wait_flat(broker, traded, pause)
             record["orders"].append(_send(broker, traded, quantity, traded_price, dry_run))
+    _append(journal, record)
+
+
+def _noise_premarket_sale(
+    broker: Broker, strategy: noise.NoiseMomentum, dry_run: bool, at: datetime, journal: Path, pause: Callable[[float], None],
+) -> None:
+    """Sell last night's hold at `strategy.overnight_exit`, before the open: an extended-hours limit order a little
+    under the real-time bid (marketable: it fills at the bid or better). Not filled within a minute: cancelled,
+    and the open sale sells what's left. No bid (e.g. Alpaca's free data): left to the open sale."""
+    sym = strategy.traded
+    if not dry_run:
+        broker.cancel_all()
+    held = broker.positions().get(sym, 0.0)
+    record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "held": held, "premarket_sale": True, "orders": []}
+    if held > 0:
+        bid = broker.bid(sym)
+        record["bid"] = bid
+        if bid is None:
+            log.warning("no pre-market bid for %s; the hold is left for the open sale", sym)
+        else:
+            limit = math.floor(bid * (1 - PREMARKET_LIMIT_BELOW_BID) * 100) / 100
+            entry: dict[str, Any] = {"symbol": sym, "quantity": -held, "price": bid, "limit": limit, "order_id": None}
+            if dry_run:
+                log.info("dry run: would sell %s %s pre-market, limit %.2f", held, sym, limit)
+            else:
+                try:
+                    entry["order_id"] = broker.submit_limit(sym, -held, limit, extended_hours=True)
+                    log.info("sold %s %s pre-market, limit %.2f (order %s)", held, sym, limit, entry["order_id"])
+                    for _ in range(PREMARKET_FILL_WAIT_SECONDS):
+                        if not broker.positions().get(sym):
+                            break
+                        pause(1)
+                    else:
+                        broker.cancel_all()
+                        log.warning("pre-market sale of %s not filled after %d s; cancelled, the rest goes at the open", sym, PREMARKET_FILL_WAIT_SECONDS)
+                except Exception as e:
+                    entry["error"] = str(e)
+                    log.exception("pre-market order failed: %s", sym)
+            record["orders"].append(entry)
     _append(journal, record)
 
 

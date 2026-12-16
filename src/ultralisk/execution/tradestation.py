@@ -1,5 +1,5 @@
-"""TradeStation as the broker (Web API v3): account state, stock positions and market orders, the
-same interface as `AlpacaBroker`. Simulated accounts unless TRADESTATION_SIM=false.
+"""TradeStation as the broker (Web API v3): account state, stock positions, market orders, extended-hours
+limit orders and real-time bids, the same interface as `AlpacaBroker`. Simulated accounts unless TRADESTATION_SIM=false.
 
 Credentials (user env vars, never committed): TRADESTATION_CLIENT_ID and TRADESTATION_CLIENT_SECRET
 (the API key), TRADESTATION_REFRESH_TOKEN (from `python -m ultralisk.execution.tradestation login`,
@@ -162,7 +162,7 @@ class TradeStationBroker:
             crosses = held > 0 and -quantity > held
         if crosses:
             raise ValueError(f"order of {quantity} {security_id} would cross zero from {held}; close first")
-        reply = self._http.post("/orderexecution/orders", {
+        return self._post_order({
             "AccountID": self.account_id,
             "Symbol": security_id,
             "Quantity": str(int(abs(quantity))),
@@ -171,6 +171,36 @@ class TradeStationBroker:
             "TimeInForce": {"Duration": "DAY"},
             "Route": "Intelligent",
         })
+
+    def submit_limit(self, security_id: str, quantity: float, limit_price: float, extended_hours: bool = False) -> str:
+        """Limit order to sell (negative) or buy back whole shares of a position, never opening one; with
+        `extended_hours`, Day+ (DYP): it can fill in the pre-market and after-hours sessions too."""
+        if quantity != int(quantity) or not quantity:
+            raise ValueError(f"TradeStation takes whole shares only: {quantity} {security_id}")
+        held = self.positions().get(security_id, 0.0)
+        if (held > 0 and quantity < 0 and -quantity <= held) or (held < 0 and quantity > 0 and quantity <= -held):
+            action = "SELL" if quantity < 0 else "BUYTOCOVER"
+        else:
+            raise ValueError(f"limit order of {quantity} {security_id} doesn't reduce the position of {held}")
+        return self._post_order({
+            "AccountID": self.account_id,
+            "Symbol": security_id,
+            "Quantity": str(int(abs(quantity))),
+            "OrderType": "Limit",
+            "LimitPrice": f"{limit_price:.2f}",
+            "TradeAction": action,
+            "TimeInForce": {"Duration": "DYP" if extended_hours else "DAY"},
+            "Route": "Intelligent",
+        })
+
+    def bid(self, security_id: str) -> float | None:
+        """The real-time best bid, in any session (TradeStation's quotes cover pre-market and after-hours)."""
+        quotes = self._http.get(f"/marketdata/quotes/{security_id}").get("Quotes", [])
+        bid = float(quotes[0].get("Bid") or 0) if quotes else 0.0
+        return bid or None
+
+    def _post_order(self, body: dict[str, Any]) -> str:
+        reply = self._http.post("/orderexecution/orders", body)
         reply = reply[0] if isinstance(reply, list) else reply  # the spec says a list, its example an object
         if reply.get("Errors"):
             raise RuntimeError(f"order rejected: {reply['Errors'][0].get('Message')}")

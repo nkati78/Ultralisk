@@ -138,6 +138,32 @@ def test_backtest_scales_each_nights_hold() -> None:
     assert first.net_exposure == pytest.approx(held * 100.5 / first.nav)
 
 
+def test_backtest_sells_the_hold_pre_market_at_the_exit_time() -> None:
+    strategy = replace(NOISE_QQQ_OVERNIGHT, overnight_exit=time(7))
+    asked: list[tuple[str, date, time]] = []
+
+    def sale(symbol: str, day: date, at: time) -> tuple[float, float] | None:
+        asked.append((symbol, day, at))
+        return (100.8, 3.0)  # 07:00 price, 3 bps half-spread
+
+    result = run_noise_backtest(FakeMinuteHistory(_quiet(101.0, 0.1)), strategy, DAYS[-2], DAY, premarket_sale=sale)
+
+    held = _long(10_000.0 / 100.5)
+    cash = 10_000.0 - held * 100.5 * (1 + 1e-4)
+    cash += held * 100.8 * (1 - 3e-4)  # sold at 07:00, not at the 101.0 open
+    again = _long(cash / 101.1)
+    cash -= again * 101.1 * (1 + 1e-4)
+    assert asked == [("QQQ", DAY, time(7))]
+    assert result.daily[-1].nav == pytest.approx(cash + again * 101.1)
+
+
+def test_backtest_sells_at_the_open_when_nothing_trades_pre_market() -> None:
+    strategy = replace(NOISE_QQQ_OVERNIGHT, overnight_exit=time(7))
+    plain = run_noise_backtest(FakeMinuteHistory(_quiet(101.0, 0.1)), NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY)
+    result = run_noise_backtest(FakeMinuteHistory(_quiet(101.0, 0.1)), strategy, DAYS[-2], DAY, premarket_sale=lambda *a: None)
+    assert result.daily[-1].nav == pytest.approx(plain.daily[-1].nav)
+
+
 def test_backtest_charges_interest_on_overnight_borrowing() -> None:
     strategy = replace(NOISE_QQQ_OVERNIGHT, overnight=2.0)
     result = run_noise_backtest(FakeMinuteHistory(_quiet(101.0, 0.1)), strategy, DAYS[-2], DAY, margin_rate=0.36)
@@ -201,6 +227,9 @@ class Clock:
 
 class FakeShortBroker:
     def __init__(self, provider: FakeNoiseProvider, cash: float = 10_000.0, fractional: bool = True) -> None:
+        self.quote: float | None = None  # the pre-market bid
+        self.fills_limits = True
+        self.limits: list[tuple[str, float, float, bool]] = []
         self.provider = provider
         self.fractional = fractional
         self.cash = cash
@@ -225,6 +254,18 @@ class FakeShortBroker:
         if not self.shares[security_id]:
             del self.shares[security_id]
         return f"order-{len(self.orders)}"
+
+    def submit_limit(self, security_id: str, quantity: float, limit_price: float, extended_hours: bool = False) -> str:
+        self.limits.append((security_id, quantity, limit_price, extended_hours))
+        if self.fills_limits:
+            self.cash -= quantity * (self.quote or 0.0)
+            self.shares[security_id] = self.shares.get(security_id, 0.0) + quantity
+            if not self.shares[security_id]:
+                del self.shares[security_id]
+        return f"limit-{len(self.limits)}"
+
+    def bid(self, security_id: str) -> float | None:
+        return self.quote
 
     def cancel_all(self) -> None:
         pass
@@ -279,6 +320,35 @@ def test_live_overnight_sells_the_hold_at_the_open_and_buys_it_back_before_the_c
     assert records.pop()["close"]
     assert records[0]["open_sale"] and records[0]["time"] == _at(9, 30).isoformat()
     assert records[-1]["overnight_target"] == hold
+
+
+def test_live_sells_the_hold_pre_market_with_a_limit_under_the_bid(tmp_path: Path) -> None:
+    clock = Clock(_at(6, 45))
+    provider = FakeNoiseProvider(_quiet(100.0, 0.1), clock)
+    broker = FakeShortBroker(provider, cash=5_000.0)
+    broker.shares["QQQ"] = 50.0
+    broker.quote = 99.0
+    strategy = replace(NOISE_QQQ_OVERNIGHT, overnight_exit=time(7))
+
+    run_noise_day(provider, broker, strategy, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path, pause=lambda s: None)
+
+    assert broker.limits == [("QQQ", -50.0, 98.5, True)]  # floor(99 x 0.995, cents)
+    assert [o for o in broker.orders if o[1] < 0] == []  # nothing left for the open sale
+    records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
+    assert records[0]["premarket_sale"] and records[0]["time"] == _at(7, 0).isoformat() and records[0]["bid"] == 99.0
+
+
+def test_live_leaves_the_hold_to_the_open_without_a_bid_or_a_fill(tmp_path: Path) -> None:
+    strategy = replace(NOISE_QQQ_OVERNIGHT, overnight_exit=time(7))
+    for quote, fills in [(None, True), (99.0, False)]:
+        clock = Clock(_at(6, 45))
+        provider = FakeNoiseProvider(_quiet(100.0, 0.1), clock)
+        broker = FakeShortBroker(provider, cash=5_000.0)
+        broker.shares["QQQ"] = 50.0
+        broker.quote, broker.fills_limits = quote, fills
+        run_noise_day(provider, broker, strategy, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path / str(quote),
+                      pause=lambda s: None)
+        assert broker.orders[0] == ("QQQ", -50.0)  # sold at the open instead
 
 
 def test_live_day_sizes_in_whole_shares_at_a_broker_without_fractions(tmp_path: Path) -> None:

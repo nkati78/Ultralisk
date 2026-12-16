@@ -105,6 +105,14 @@ TIDEWATER_QQQ_TO_TQQQ_0700 = replace(
     overnight_exit=time(7),
 )
 
+# Ultralisk Strategy (named 2026-12-15, before it traded): the planned real-money strategy, TQQQ Tidewater with the
+# 07:00 pre-market sale. Same parameters as tidewater_qqq_to_tqqq_0700, which stays registered so trials 53-54 resolve.
+ULTRALISK_STRATEGY = replace(
+    TIDEWATER_QQQ_TO_TQQQ_0700,
+    name="ultralisk_strategy",
+    description="Ultralisk Strategy: TQQQ Tidewater with the overnight hold sold at 07:00 ET pre-market instead of at the open.",
+)
+
 # Trials 36-37: the same two versions on QLD (2x daily QQQ).
 TIDEWATER_QLD = replace(TIDEWATER, name="tidewater_qld", description="Tidewater's rule on QLD: bands, size and orders all from QLD.", symbol="QLD")
 TIDEWATER_QQQ_TO_QLD = replace(
@@ -129,7 +137,7 @@ STRATEGIES: dict[str, Strategy | NoiseMomentum] = {
     s.name: s
     for s in [
         REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER, TIDEWATER_5M, TIDEWATER_TQQQ, TIDEWATER_QQQ_TO_TQQQ,
-        TIDEWATER_QQQ_TO_TQQQ_0700, TIDEWATER_QLD, TIDEWATER_QQQ_TO_QLD, TIDEWATER_MARGIN_2X,
+        TIDEWATER_QQQ_TO_TQQQ_0700, ULTRALISK_STRATEGY, TIDEWATER_QLD, TIDEWATER_QQQ_TO_QLD, TIDEWATER_MARGIN_2X,
     ]
 }
 

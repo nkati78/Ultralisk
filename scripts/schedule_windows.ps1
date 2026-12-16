@@ -1,7 +1,7 @@
 ﻿# Registers a Windows scheduled task that runs one Ultralisk trading day every weekday.
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1            # install / update
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove    # uninstall
-#   ... schedule_windows.ps1 -Strategy tidewater_qqq_to_tqqq_0700 -Broker tradestation -StartEt 06:45
+#   ... schedule_windows.ps1 -Strategy ultralisk_strategy -Broker tradestation -StartEt 06:45
 #       # a strategy other than LIVE_STRATEGY, orders at TradeStation, started early for a 07:00 pre-market sale
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Options noise_qqq_0dte   # the options side:
 #       a separate task "Ultralisk Options" running python -m ultralisk.options.live --strategy NAME (-Remove works with it too)

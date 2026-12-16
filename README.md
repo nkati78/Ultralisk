@@ -193,12 +193,12 @@ python -m ultralisk.execution.tradestation login   # browser sign-in; stores TRA
 # TRADESTATION_SIM=false only to trade real money (default: simulated account)
 ```
 
-The planned real-money strategy is `tidewater_qqq_to_tqqq_0700` (7am TQQQ Tidewater): TQQQ Tidewater with
+The planned real-money strategy is `ultralisk_strategy` (Ultralisk Strategy): TQQQ Tidewater with
 last night's hold sold at 07:00 ET pre-market, by a Day+ limit order 0.5% under TradeStation's real-time bid
 (unfilled after a minute: cancelled and sold at the open). It needs the task started before 07:00 ET:
 
 ```
-powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Strategy tidewater_qqq_to_tqqq_0700 -Broker tradestation -StartEt 06:45
+powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Strategy ultralisk_strategy -Broker tradestation -StartEt 06:45
 ```
 
 On Alpaca there is no pre-market bid on the free data plan, so the same strategy sells at the open.

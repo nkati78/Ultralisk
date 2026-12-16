@@ -9,7 +9,7 @@ enough to rerun the trial: strategy parameters, dates, settings and the git comm
 import json
 import subprocess
 from dataclasses import asdict, fields, is_dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +28,8 @@ def strategy_parameters(strategy: Any) -> dict[str, Any]:
         value = getattr(strategy, f.name)
         if f.name in ("name", "description"):
             continue
-        out[f.name] = value.__name__ if callable(value) else asdict(value) if is_dataclass(value) else value
+        out[f.name] = (value.__name__ if callable(value) else asdict(value) if is_dataclass(value)
+                       else value.isoformat() if isinstance(value, time) else value)
     return out
 
 

@@ -109,6 +109,18 @@ def test_backtest_goes_long_on_a_breakout_and_flattens_at_the_close() -> None:
     assert result.daily[-1].nav == pytest.approx(10_000.0 - cost)  # flat price after the entry: only costs
 
 
+def test_backtest_skips_day_trades_on_a_flat_day() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
+    result = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, day_mode=lambda day: "flat")
+    assert result.daily[-1].fills == 0 and result.daily[-1].nav == 10_000.0
+
+
+def test_backtest_takes_a_custom_check_schedule() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
+    result = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, checks=lambda n: [])
+    assert result.daily[-1].fills == 0
+
+
 def test_backtest_stays_flat_on_a_quiet_day() -> None:
     result = run_noise_backtest(FakeMinuteHistory(_quiet(100.0, 0.1)), NOISE_QQQ, DAYS[-2], DAY)
     assert result.daily[-1].fills == 0 and result.daily[-1].nav == 10_000.0

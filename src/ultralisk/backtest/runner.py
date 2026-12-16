@@ -103,6 +103,9 @@ def run_noise_backtest(
     margin_rate: float = 0.0,  # yearly interest on cash borrowed overnight, charged per calendar day / 360
     overnight_scale: Callable[[date], float] | None = None,  # day -> multiplier on `overnight` for that night's hold
     premarket_sale: Callable[[str, date, time], tuple[float, float] | None] | None = None,  # (price, cost bps); default ExtendedHours().sale
+    day_mode: Callable[[date], str] | None = None,  # day -> "long_short", "long_only" or "flat" (no day trades); default from the strategy
+    checks: Callable[[int], list[int]] | None = None,  # session minutes -> check minutes; default noise.check_minutes
+    vwap_exit: bool = True,  # False: exit on the band alone (trials 57-61)
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
@@ -160,13 +163,16 @@ def run_noise_backtest(
         if shares:  # the overnight hold, sold at the open
             trade(-shares, fills[0] or tsession.open)
 
-        for k in noise.check_minutes(len(rows), strategy.check_minutes):
+        mode = day_mode(day) if day_mode else ("long_short" if strategy.long_short else "long_only")
+        schedule = checks(len(rows)) if checks else noise.check_minutes(len(rows), strategy.check_minutes)
+        for k in schedule if mode != "flat" else []:
             price, fill = session.closes[k], fills[k + 1]
             if fill is None:
                 break
             upper, lower = noise.bands(levels, session.open, k)
             side = (shares > 0) - (shares < 0)
-            new = noise.decide(side, price, upper, lower, noise.vwap(rows[:k + 1]) or price, strategy.long_short)
+            vwap = (noise.vwap(rows[:k + 1]) or price) if vwap_exit else (upper + lower) / 2  # between the bands: the bands decide
+            new = noise.decide(side, price, upper, lower, vwap, mode == "long_short")
             if new != side:
                 target = noise.target_shares(new, levels.size, cash + shares * fill, fill)
                 if target != shares:

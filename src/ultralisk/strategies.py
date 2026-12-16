@@ -110,7 +110,7 @@ TIDEWATER_QQQ_TO_TQQQ_0700 = replace(
 ULTRALISK_STRATEGY = replace(
     TIDEWATER_QQQ_TO_TQQQ_0700,
     name="ultralisk_strategy",
-    description="Ultralisk Strategy: TQQQ Tidewater with the overnight hold sold at 07:00 ET pre-market instead of at the open.",
+    description="Ultralisk Strategy: ultralisk_3x with the overnight hold sold at 07:00 ET pre-market instead of at the open.",
 )
 
 # Trials 36-37: the same two versions on QLD (2x daily QQQ).
@@ -133,12 +133,25 @@ TIDEWATER_MARGIN_2X = replace(
     overnight=2.0,
 )
 
+# The ultralisk_* family (named 2026-12-15): the Tidewater strategies above renamed for easier reference, same
+# parameters. ultralisk_<leverage>[_<how>]; ultralisk_strategy (above) is the 3x version with the 07:00 sale.
+# The tidewater_* names stay registered so the trial log still resolves.
+ULTRALISK_1X = replace(TIDEWATER, name="ultralisk_1x", description="Noise-boundary momentum on QQQ during the day, plus 100% of equity long QQQ from the close to the next open.")
+ULTRALISK_1X_5MIN = replace(TIDEWATER_5M, name="ultralisk_1x_5min", description="ultralisk_1x with checks every 5 minutes instead of 30.")
+ULTRALISK_2X_MARGIN = replace(TIDEWATER_MARGIN_2X, name="ultralisk_2x_margin", description="ultralisk_1x at 2x on QQQ with margin: twice the day size and 200% of equity overnight.")
+ULTRALISK_2X_QLD = replace(TIDEWATER_QQQ_TO_QLD, name="ultralisk_2x_qld", description="ultralisk_1x's QQQ signals and sizes, with every order in QLD instead of QQQ.")
+ULTRALISK_2X_QLD_OWN_BANDS = replace(TIDEWATER_QLD, name="ultralisk_2x_qld_own_bands", description="ultralisk_1x's rule on QLD: bands, size and orders all from QLD.")
+ULTRALISK_3X = replace(TIDEWATER_QQQ_TO_TQQQ, name="ultralisk_3x", description="ultralisk_1x's QQQ signals and sizes, with every order in TQQQ instead of QQQ.")
+ULTRALISK_3X_OWN_BANDS = replace(TIDEWATER_TQQQ, name="ultralisk_3x_own_bands", description="ultralisk_1x's rule on TQQQ: bands, size and orders all from TQQQ.")
+
 STRATEGIES: dict[str, Strategy | NoiseMomentum] = {
     s.name: s
     for s in [
         REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER, TIDEWATER_5M, TIDEWATER_TQQQ, TIDEWATER_QQQ_TO_TQQQ,
         TIDEWATER_QQQ_TO_TQQQ_0700, ULTRALISK_STRATEGY, TIDEWATER_QLD, TIDEWATER_QQQ_TO_QLD, TIDEWATER_MARGIN_2X,
+        ULTRALISK_1X, ULTRALISK_1X_5MIN, ULTRALISK_2X_MARGIN, ULTRALISK_2X_QLD, ULTRALISK_2X_QLD_OWN_BANDS,
+        ULTRALISK_3X, ULTRALISK_3X_OWN_BANDS,
     ]
 }
 
-LIVE_STRATEGY = TIDEWATER_QQQ_TO_TQQQ.name  # what the scheduled live run trades (Rebound to 2026-12-05; noise_qqq, then noise_qqq_overnight, never traded; tidewater 2026-12-08..10)
+LIVE_STRATEGY = ULTRALISK_3X.name  # what the scheduled live run trades (Rebound to 2026-12-05; noise_qqq, then noise_qqq_overnight, never traded; tidewater 2026-12-08..10; tidewater_qqq_to_tqqq 2026-12-14..15, ultralisk_3x after)

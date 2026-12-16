@@ -4,8 +4,8 @@ Quant trading system for systematic strategies on stocks/ETFs and on SPY/QQQ opt
 
 A strategy is `(asset universe, signals, signal combination, objective, constraints)`. Strategies are
 named and registered in `src/ultralisk/strategies.py`; backtests, IC measurement and live trading each
-take `--strategy NAME` (default: `tidewater_qqq_to_tqqq`, "TQQQ Tidewater": `tidewater`'s QQQ decisions with every order in
-TQQQ, on paper from 14 Dec 2026; `tidewater`, noise-boundary momentum on QQQ during the day plus QQQ held
+take `--strategy NAME` (default: `ultralisk_3x`, formerly `tidewater_qqq_to_tqqq`: `ultralisk_1x`'s QQQ decisions with every order in
+TQQQ, on paper from 14 Dec 2026; `ultralisk_1x` (formerly `tidewater`), noise-boundary momentum on QQQ during the day plus QQQ held
 overnight, on paper 8-10 Dec 2026; `noise_qqq`, the same without the overnight hold; `rebound`, long-only 5-day reversal, traded on paper in Dec 2026 and is retired). To try
 an idea, add a new `Strategy` (or `NoiseMomentum`) under a new name rather than editing one that has been traded or tested.
 See [docs/VISION.md](docs/VISION.md) for the target design.
@@ -50,7 +50,7 @@ A different kind of day for one ETF (QQQ), long or short (`src/ultralisk/pipelin
 3. One minute before the close, go flat (`noise_qqq`), or for `tidewater` buy QQQ worth 100% of equity (fractional shares; shorts are whole shares, as Alpaca requires; one order for the difference).
 4. `tidewater` only: at 09:30 the next day, sell that overnight hold at the market.
 
-It only trades its ETF; other holdings in the account are left alone. With `trade_symbol` (TQQQ Tidewater) the bands,
+It only trades its ETF; other holdings in the account are left alone. With `trade_symbol` (`ultralisk_3x`) the bands,
 prices and VWAP still come from QQQ, but the position, sizing and every order are in the other fund (TQQQ).
 
 ## Running a backtest
@@ -156,7 +156,7 @@ process stops, positions stay at Alpaca and are read back on restart.
 ```
 python -m ultralisk.live --dry-run     # one day: decide and log orders, send nothing
 python -m ultralisk.live               # one day: trade (paper unless ALPACA_PAPER_TRADE=false)
-python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: tidewater_qqq_to_tqqq)
+python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: ultralisk_3x)
 python -m ultralisk.live --broker tradestation   # orders at TradeStation instead (see below)
 
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          # run every weekday (admin PowerShell)
@@ -193,7 +193,7 @@ python -m ultralisk.execution.tradestation login   # browser sign-in; stores TRA
 # TRADESTATION_SIM=false only to trade real money (default: simulated account)
 ```
 
-The planned real-money strategy is `ultralisk_strategy` (Ultralisk Strategy): TQQQ Tidewater with
+The planned real-money strategy is `ultralisk_strategy` (Ultralisk Strategy): `ultralisk_3x` with
 last night's hold sold at 07:00 ET pre-market, by a Day+ limit order 0.5% under TradeStation's real-time bid
 (unfilled after a minute: cancelled and sold at the open). It needs the task started before 07:00 ET:
 
@@ -207,7 +207,7 @@ On Alpaca there is no pre-market bid on the free data plan, so the same strategy
 
 ```
 src/ultralisk/
-  strategies.py  Named stock/ETF strategies (signals and parameters); the live one is tidewater_qqq_to_tqqq
+  strategies.py  Named stock/ETF strategies (signals and parameters); the live one is ultralisk_3x
   options/     The options side: SPY/QQQ option data cache, strategies, backtester, broker and live runner
   pipeline/    Orchestrator, pre-market state, the Strategy type and shared rules, intraday session, portfolio, noise-boundary momentum rule
   backtest/    Backtest runner, research periods, trial log (plus legacy simulated broker)

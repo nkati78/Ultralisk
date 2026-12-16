@@ -25,7 +25,9 @@ baseline is trial 53's engine: $10k, half-spread costs, fractional longs, whole-
 Not run (need a new engine piece): an opening-range breakout trigger, a trailing stop, skipping FOMC afternoons (no
 meeting-date data held).
 
-Periods: 2016-04-01..2025-12-31 (the verdict) and 2026-01-01..2026-12-15 (a check), separate runs. Pass (as
+Periods: 2016-04-01..2025-12-31 (the verdict) and 2026-01-01..2026-12-15 (a check), separate runs; also reported
+chained over both (the user's results format: each year, compounded a year, Sharpe, worst drawdown, $10k in 2016
+became), with the daily returns saved to trial57_61_daily.json. Pass (as
 trials 43-56): on 2016-2025, compounded annual return above the baseline's in the same run, Sharpe no more than
 0.2 below it. Output also saved to <data dir>/research/trial57_61_intraday.txt.
 """
@@ -88,6 +90,19 @@ def skip_quiet():
     return mode
 
 
+def results_table(full: dict[str, dict], days: list[date]) -> str:
+    """Years as rows, strategies as columns, then a year compounded, Sharpe, worst drawdown, $10k grown."""
+    names = list(full)
+    rows = [f"{days[0]} .. {days[-1]}", "Year           " + "".join(f"{k:>14}" for k in names)]
+    for y in sorted(full[names[0]]["by_year"]):
+        rows.append(f"{y}           " + "".join(f"{full[k]['by_year'][y]:14.1%}" for k in names))
+    rows.append("A year         " + "".join(f"{full[k]['compounded_annual']:14.1%}" for k in names))
+    rows.append("Sharpe         " + "".join(f"{full[k]['sharpe']:14.2f}" for k in names))
+    rows.append("Worst drawdown " + "".join(f"{full[k]['max_drawdown']:14.0%}" for k in names))
+    rows.append("$10k became    " + "".join(f"{full[k]['ten_k']:14,.0f}" for k in names))
+    return "\n".join(rows) + "\n"
+
+
 def run() -> None:
     provider = AlpacaHistoryProvider.from_env()
     base = ULTRALISK_STRATEGY
@@ -99,6 +114,8 @@ def run() -> None:
         61: ("band_exit", {"vwap_exit": False}),
     }
     results: dict[str, dict[str, dict]] = {}
+    chained: dict[str, list[float]] = {}
+    all_days: list[date] = []
     for period, (start, end) in PERIODS.items():
         print(f"== {period} ({start} .. {end})")
         runs = {"baseline": run_noise_backtest(provider, base, start, end, initial_cash=CASH, benchmark="SPY")}
@@ -110,10 +127,19 @@ def run() -> None:
                                                                             "fills": sum(d.fills for d in r.daily)}
                for k, r in runs.items()}
         out["SPY"] = stats(days, np.array([d.benchmark_return or 0.0 for d in runs["baseline"].daily]))
+        all_days += days
+        for k, r in runs.items():
+            chained.setdefault(k, []).extend(d.daily_return for d in r.daily)
+        chained.setdefault("SPY", []).extend(d.benchmark_return or 0.0 for d in runs["baseline"].daily)
         for k in out:
             print(line(k, out[k]) + (f"  turnover {out[k]['turnover']:.2f}x  fills {out[k]['fills']}" if k != "SPY" else ""))
         print(year_table(out, list(out)) + "\n")
         results[period] = out
+    full = {k: stats(all_days, np.array(v)) | {"ten_k": 10_000 * float(np.prod(1 + np.array(v)))} for k, v in chained.items()}
+    results["2016-2026"] = full
+    print(results_table(full, all_days))
+    (DataPaths().research / "trial57_61_daily.json").write_text(
+        json.dumps({"days": [d.isoformat() for d in all_days]} | chained), encoding="utf-8")
     for number, (suffix, _) in variants.items():
         t, b = results["2016-2025"][suffix], results["2016-2025"]["baseline"]
         ok = passes(t, b)

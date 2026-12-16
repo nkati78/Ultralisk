@@ -1,6 +1,6 @@
 """TQQQ Tidewater as traded live (hold sold at the 09:30 open) with trial 48's VXN-sized hold (stock trial 49).
 
-    python scripts/measure_tqqq_vxn_open.py
+    python scripts/measure_tqqq_vxn_open.py [--only-2026 --end-2026 2026-12-15 --out trial51_vxn_open_2026.txt]
 
 Declared 2026-12-14 before any result was seen, at the user's request after trial 48. Trial 48 sized the
 overnight TQQQ hold by VXN but sold it at 07:00, which isn't built live; this asks whether the same sizing
@@ -24,9 +24,15 @@ points. Pass (as trials 43-48): on 2016-2025, compounded annual return above pla
 Sharpe no more than 0.2 below it. Expected to miss the return bar narrowly, as trial 48 did; if so, a
 decision for the user on return vs drawdown.
 
-Output also saved to <data dir>/research/trial49_vxn_open.txt.
+Output also saved to <data dir>/research/trial49_vxn_open.txt (or --out).
+
+Trial 51 (declared 2026-12-15, before running, at the user's request): the 2026 period only, extended to
+2026-12-15 (QQQ, TQQQ and SPY topped up for 2026-12-02..15; VXN to 2026-12-14), so the 09:30 versions
+cover the same days as trial 52's 07:00 versions. Same rule and runs; no pass rule (a check). Expected:
+close to trial 49's 2026 (plain 63.3%, VXN 48.8%) plus whatever December 2-15 adds.
 """
 
+import argparse
 import io
 import json
 from bisect import bisect_left
@@ -64,11 +70,11 @@ def vxn_weight():
     return weight, used
 
 
-def run() -> None:
+def run(periods: dict[str, tuple[date, date]]) -> None:
     provider = AlpacaHistoryProvider.from_env()
     strategy = TIDEWATER_QQQ_TO_TQQQ
     results: dict[str, dict] = {}
-    for period, (start, end) in PERIODS.items():
+    for period, (start, end) in periods.items():
         print(f"== {period} ({start} .. {end})")
         weight, used = vxn_weight()
         runs = {"open": run_noise_backtest(provider, strategy, start, end, initial_cash=CASH, benchmark="SPY"),
@@ -86,26 +92,36 @@ def run() -> None:
         print(year_table(out, ["open", "vxn_open", "SPY"]) + "\n")
         results[period] = out
 
-    t, b = results["2016-2025"]["vxn_open"], results["2016-2025"]["open"]
-    ok = passes(t, b)
-    print(f"VXN-sized vs plain, 2016-2025 (09:30 sale): {t['compounded_annual']:.1%} vs {b['compounded_annual']:.1%}/yr, "
-          f"Sharpe {t['sharpe']:.2f} vs {b['sharpe']:.2f}, worst DD {t['max_drawdown']:.1%} vs {b['max_drawdown']:.1%}: "
-          f"{'PASS' if ok else 'FAIL'}")
+    ok = None
+    if "2016-2025" in results:
+        t, b = results["2016-2025"]["vxn_open"], results["2016-2025"]["open"]
+        ok = passes(t, b)
+        print(f"VXN-sized vs plain, 2016-2025 (09:30 sale): {t['compounded_annual']:.1%} vs {b['compounded_annual']:.1%}/yr, "
+              f"Sharpe {t['sharpe']:.2f} vs {b['sharpe']:.2f}, worst DD {t['max_drawdown']:.1%} vs {b['max_drawdown']:.1%}: "
+              f"{'PASS' if ok else 'FAIL'}")
     settings = {"strategy": strategy.name, "series": SERIES, "lookback": LOOKBACK, "morning_exit": "09:30",
                 "initial_cash": CASH, "passed": ok}
-    log = trials.record_trial("study", "tidewater_qqq_to_tqqq_vxn_hold_open", PERIODS["2016-2025"][0],
-                              PERIODS["2026"][1], settings, results)
+    first, last = min(s for s, _ in periods.values()), max(e for _, e in periods.values())
+    log = trials.record_trial("study", "tidewater_qqq_to_tqqq_vxn_hold_open", first, last, settings, results)
     print(trials.describe(log))
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--only-2026", action="store_true")
+    parser.add_argument("--end-2026", type=date.fromisoformat, default=PERIODS["2026"][1])
+    parser.add_argument("--out", default="trial49_vxn_open.txt")
+    args = parser.parse_args()
+    periods = {**PERIODS, "2026": (PERIODS["2026"][0], args.end_2026)}
+    if args.only_2026:
+        del periods["2016-2025"]
     out = io.StringIO()
     with redirect_stdout(out):
-        run()
+        run(periods)
     print(out.getvalue())
     research = DataPaths().research
     research.mkdir(parents=True, exist_ok=True)
-    (research / "trial49_vxn_open.txt").write_text(out.getvalue(), encoding="utf-8")
+    (research / args.out).write_text(out.getvalue(), encoding="utf-8")
 
 
 if __name__ == "__main__":

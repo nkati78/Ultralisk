@@ -31,6 +31,10 @@ Trial 50 (declared 2026-12-15, before running): this script unchanged over 2026-
 07:00 exits next to trial 49's 2026 check of the 09:30 versions (plain 63.3%, VXN-sized 48.8%). Expected:
 07:00 within ~10 points of 09:30's 63.3% (2026 had fewer large overnight drops than 2022), VXN-sized below
 plain as in trial 49's 2026 (w below 1 on ~70% of nights). A check, not a new verdict: no pass rule.
+
+Trial 52 (declared 2026-12-15, before running, at the user's request): trial 50 again over
+2026-01-01..2026-12-15 (--out trial52_vxn_2026.txt), with trial 51 covering the 09:30 versions on the same
+days. Expected: close to trial 50 (07:00 68.0%, VXN 52.1%) plus whatever December 2-15 adds. No pass rule.
 """
 
 import argparse

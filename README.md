@@ -204,7 +204,9 @@ live spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, re
 
 ## TradeStation (broker for real money; tested on the simulated account)
 
-`--broker tradestation` sends orders to TradeStation; prices still come from Alpaca. TradeStation has no
+`--broker tradestation` sends orders to TradeStation and, for the `ultralisk_*` strategies, reads live prices and
+1-minute bars from TradeStation's real-time all-exchange data (the market calendar still comes from Alpaca, so the
+Alpaca keys stay set). TradeStation has no
 fractional shares, so positions are sized in whole shares. Set up once:
 
 ```

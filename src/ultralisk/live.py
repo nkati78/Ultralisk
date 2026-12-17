@@ -3,7 +3,8 @@
     python -m ultralisk.live            # trade the live strategy (paper unless ALPACA_PAPER_TRADE=false)
     python -m ultralisk.live --dry-run  # decide and log orders, send nothing
     python -m ultralisk.live --strategy NAME  # trade another registered strategy
-    python -m ultralisk.live --broker tradestation  # orders at TradeStation (simulated unless TRADESTATION_SIM=false)
+    python -m ultralisk.live --broker tradestation  # orders at TradeStation (simulated unless TRADESTATION_SIM=false);
+                                                    # a noise strategy's live prices and bars come from TradeStation too
 
 A noise-momentum strategy (pipeline/noise.py, e.g. noise_qqq) runs its own day: pre-market noise
 bands from the previous sessions' 1-minute bars, a check every 30 minutes from 10:00, market
@@ -38,7 +39,8 @@ from ultralisk.data.base import DataProvider
 from ultralisk.data.paths import DATA_DIR, DataPaths
 from ultralisk.data.store import LocalStore
 from ultralisk.execution.alpaca import AccountSummary, AlpacaBroker, OrderRecord
-from ultralisk.execution.tradestation import TradeStationBroker, TradeStationCredentials
+from ultralisk.data.tradestation import TradeStationDataProvider
+from ultralisk.execution.tradestation import TradeStationBroker, TradeStationCredentials, TradeStationHttp
 from ultralisk.pipeline import noise
 from ultralisk.pipeline.intraday import decide_orders
 from ultralisk.pipeline.state import PipelineState
@@ -467,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="decide and log orders without sending them")
     parser.add_argument("--strategy", choices=sorted(strategies.STRATEGIES), default=strategies.LIVE_STRATEGY)
     parser.add_argument("--broker", choices=["alpaca", "tradestation"], default="alpaca",
-                        help="where orders go (prices always come from Alpaca)")
+                        help="where orders go; tradestation also supplies a noise strategy's live prices and bars (the calendar stays Alpaca's)")
     args = parser.parse_args(argv)
 
     log_dir = DataPaths().runs("stocks") / "logs"
@@ -487,9 +489,17 @@ def main(argv: list[str] | None = None) -> int:
              "dry run" if args.dry_run else "trading", args.strategy)
     try:
         strategy = strategies.STRATEGIES[args.strategy]
-        broker: Broker = TradeStationBroker.from_env() if args.broker == "tradestation" else AlpacaBroker.from_env()
+        broker: Broker
+        if args.broker == "tradestation":
+            creds = TradeStationCredentials.from_env()
+            http = TradeStationHttp(creds)
+            broker = TradeStationBroker(http, creds.account_id)
+            noise_data: NoiseLiveProvider = TradeStationDataProvider(http, AlpacaDataProvider.from_env())
+        else:
+            broker = AlpacaBroker.from_env()
+            noise_data = AlpacaDataProvider.from_env()
         if isinstance(strategy, noise.NoiseMomentum):
-            run_noise_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
+            run_noise_day(noise_data, broker, strategy, dry_run=args.dry_run)
         else:
             run_trading_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
     except Exception:

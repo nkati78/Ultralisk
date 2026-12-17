@@ -83,6 +83,7 @@ pytest                    # run tests (testpaths = tests/)
 
 - **Benchmark: the S&P 500, via SPY** (Alpaca has no index data; dividend-adjusted SPY tracks its total return less the 0.09%/yr fee) for every backtest and performance comparison. `run_backtest(benchmark="SPY")` adds `benchmark_return` per day and benchmark total/annual return, Sharpe, excess annual return and information ratio to the summary; the CLI always passes it. The history download caches SPY daily bars (`BENCHMARK`).
 
+- **Backtest span (the user's rule, 2026-12-16):** run new backtests over the whole data period, 2016-04-01 to the latest cached day (2026-12-15 now), and quote that full span when referring to results (A year compounded, Sharpe, worst drawdown, pass rules), not 2016-2025 or 2026 alone. Report them as the Live strategy tab's table: years as rows, strategies as columns (SPY last), then A year, Sharpe, Worst drawdown, $10k in 2016 became. Trials 1-61 keep the periods they ran on.
 - `src/` layout; import as `ultralisk.<module>`.
 - Events are immutable — create new events, never mutate.
 - Handlers return `list[Event]` (empty list for no-op) rather than pushing to the queue directly.

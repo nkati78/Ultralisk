@@ -202,7 +202,7 @@ All data lives under `var/` in the repo, or wherever `ULTRALISK_DATA_DIR` points
 Index members come from the SPY and QQQ holdings files, saved daily under `captured/` with the sampled
 live spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-only toolsets).
 
-## TradeStation (broker for real money; not yet tested against the API)
+## TradeStation (broker for real money; tested on the simulated account)
 
 `--broker tradestation` sends orders to TradeStation; prices still come from Alpaca. TradeStation has no
 fractional shares, so positions are sized in whole shares. Set up once:

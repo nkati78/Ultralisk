@@ -8,8 +8,8 @@ take `--strategy NAME`. The main ones:
 
 | Strategy | What it does | Status |
 |---|---|---|
-| `ultralisk_strategy` | `ultralisk_3x` with last night's hold sold at 07:00 ET pre-market | Chosen for real money at TradeStation (not trading yet) |
-| `ultralisk_3x` | `ultralisk_1x`'s QQQ decisions and sizes, every order in TQQQ (3x QQQ) | Default; paper trading on Alpaca since 14 Dec 2026 |
+| `ultralisk_strategy` | `ultralisk_3x` with last night's hold sold at 07:00 ET pre-market | Chosen for real money at TradeStation; on TradeStation's simulated account from 18 Dec 2026 |
+| `ultralisk_3x` | `ultralisk_1x`'s QQQ decisions and sizes, every order in TQQQ (3x QQQ) | Default; paper traded on Alpaca 14-17 Dec 2026 |
 | `ultralisk_1x` | Noise-boundary momentum on QQQ during the day, plus QQQ held overnight | Paper traded 8-10 Dec 2026 |
 | `ultralisk_2x_margin`, `ultralisk_2x_qld`, `ultralisk_3x_own_bands`, ... | Other leverage routes, tested and not used | Research |
 | `noise_qqq`, `rebound` | The day part alone; long-only 5-day reversal on large caps | Retired |
@@ -190,8 +190,8 @@ The scheduled task starts at 08:45 ET each weekday; Ultralisk Engine exits on ho
 day's orders and fills are read back from Alpaca into `runs/stocks/fills/<date>.json`, with slippage in bps
 against the price seen when deciding. The machine must be on or asleep (the task wakes it);
 you needn't be logged on (the task runs as you in the background; `-Interactive` registers it to run only while
-you are logged on, without admin rights). The process runs without a window and keeps Windows awake while it runs. Paper trading runs on a $10k Alpaca paper
-account (since 2026-12-11; $100k before); position sizes are percentages, so results compare in % terms.
+you are logged on, without admin rights). The process runs without a window and keeps Windows awake while it runs. Paper trading ran on a $10k Alpaca paper
+account (2026-12-11..17; $100k before) and moved to TradeStation's simulated account on 2026-12-18; position sizes are percentages, so results compare in % terms.
 
 All data lives under `var/` in the repo, or wherever `ULTRALISK_DATA_DIR` points, in four folders
 (`src/ultralisk/data/paths.py`): `market/` (downloads that can be rebuilt: stock and option caches),

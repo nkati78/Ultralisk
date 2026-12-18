@@ -53,6 +53,7 @@ SHARE_DECIMALS = 6  # fractional share precision sent to the broker
 PREMARKET_LIMIT_BELOW_BID = 0.005  # the pre-market sale's limit: this far under the bid, so it fills at the bid
 PREMARKET_FILL_WAIT_SECONDS = 60  # then cancel; what's left is sold at the open
 PREMARKET_LATE = timedelta(minutes=30)  # a run started later than this after the exit time skips the pre-market sale
+CLOSE_TOLERANCE = 0.01  # at the close a long within this fraction of equity of the overnight hold is kept as is
 
 log = logging.getLogger("ultralisk.live")
 
@@ -328,7 +329,8 @@ def _noise_close(
     pause: Callable[[float], None],
 ) -> None:
     """A minute before the close, at the market: flat, or with `strategy.overnight` long that
-    fraction of equity in fractional shares (one order for the difference; a short is bought back first)."""
+    fraction of equity in fractional shares (one order for the difference; a short is bought back first; a long
+    already within CLOSE_TOLERANCE of equity of it is left as is)."""
     sym = strategy.traded
     if not dry_run:
         broker.cancel_all()
@@ -340,6 +342,8 @@ def _noise_close(
         equity = broker.account().equity
         target = noise.target_shares(1, strategy.overnight, equity, price, broker.fractional)
         record |= {"equity": equity, "price": price, "overnight_target": target}
+        if held > 0 and abs(target - held) * price < CLOSE_TOLERANCE * equity:
+            target = held  # already long about the hold: a top-up or trim this small only pays a spread
     elif strategy.overnight:
         log.warning("no live price for %s at the close; going flat instead of holding overnight", sym)
     steps = [-held, target] if held < 0 < target else [target - held]  # never cross zero in one order

@@ -375,6 +375,17 @@ def test_live_day_sizes_in_whole_shares_at_a_broker_without_fractions(tmp_path: 
     assert broker.orders == [("QQQ", -50.0), ("QQQ", math.floor(10_000.0 / price))]
 
 
+def test_live_close_keeps_a_long_within_one_percent_of_the_hold(tmp_path: Path) -> None:
+    long_ = _long(10_000.0 / 103.0)  # bought on the 10:00 breakout, held to the close at 103
+    for overnight, adjusted in [(1.005, False), (1.02, True)]:
+        clock = Clock(_at(8, 45))
+        provider = FakeNoiseProvider(_trend(100.0, 103.0, 20), clock)
+        broker = FakeShortBroker(provider)
+        run_noise_day(provider, broker, replace(NOISE_QQQ_OVERNIGHT, overnight=overnight), now=clock.now,
+                      sleep_until=clock.sleep_until, data_dir=tmp_path / str(overnight))
+        assert broker.orders == [("QQQ", long_)] + ([("QQQ", _long(overnight * 10_000.0 / 103.0) - long_)] if adjusted else [])
+
+
 def test_live_day_does_nothing_on_a_holiday(tmp_path: Path) -> None:
     clock = Clock(datetime.combine(date(2025, 6, 7), time(8, 45), EASTERN))  # a Saturday
     provider = FakeNoiseProvider(_quiet(), clock)

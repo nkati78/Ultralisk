@@ -1,6 +1,6 @@
 """Live market data from TradeStation for the noise strategies: real-time consolidated (all-exchange)
 last trades and 1-minute bars, in place of Alpaca's free IEX feed. TradeStation has no market
-calendar, so trading days and hours come from `calendar` (the Alpaca provider)."""
+calendar, so trading days and hours come from `calendar` (`NyseCalendar` live)."""
 
 from __future__ import annotations
 

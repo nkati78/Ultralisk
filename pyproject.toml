@@ -15,7 +15,8 @@ ultralisk-options-live = "ultralisk.options.live:main"
 
 [project.optional-dependencies]
 alpaca = ["alpaca-py>=0.45", "openpyxl>=3.1", "tzdata"]
-dev = ["pytest>=8", "alpaca-py>=0.45", "openpyxl>=3.1", "tzdata"]
+tradestation = ["exchange_calendars>=4.5", "tzdata"]
+dev = ["pytest>=8", "alpaca-py>=0.45", "openpyxl>=3.1", "tzdata", "exchange_calendars>=4.5"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

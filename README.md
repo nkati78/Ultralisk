@@ -205,8 +205,8 @@ live spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, re
 ## TradeStation (broker for real money; tested on the simulated account)
 
 `--broker tradestation` sends orders to TradeStation and, for the `ultralisk_*` strategies, reads live prices and
-1-minute bars from TradeStation's real-time all-exchange data (the market calendar still comes from Alpaca, so the
-Alpaca keys stay set). TradeStation has no
+1-minute bars from TradeStation's real-time all-exchange data, with the NYSE calendar (holidays, early closes)
+computed from rules by `exchange_calendars` (`pip install -e ".[tradestation]"`), so no Alpaca keys are needed. TradeStation has no
 fractional shares, so positions are sized in whole shares. Set up once:
 
 ```

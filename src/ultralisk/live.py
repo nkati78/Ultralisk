@@ -4,7 +4,8 @@
     python -m ultralisk.live --dry-run  # decide and log orders, send nothing
     python -m ultralisk.live --strategy NAME  # trade another registered strategy
     python -m ultralisk.live --broker tradestation  # orders at TradeStation (simulated unless TRADESTATION_SIM=false);
-                                                    # a noise strategy's live prices and bars come from TradeStation too
+                                                    # a noise strategy's live prices and bars come from TradeStation too,
+                                                    # the calendar from rules: nothing from Alpaca
 
 A noise-momentum strategy (pipeline/noise.py, e.g. noise_qqq) runs its own day: pre-market noise
 bands from the previous sessions' 1-minute bars, a check every 30 minutes from 10:00, market
@@ -36,6 +37,7 @@ from typing import Any, Protocol
 from ultralisk import strategies
 from ultralisk.data.alpaca import EASTERN, AlpacaCredentials, AlpacaDataProvider
 from ultralisk.data.base import DataProvider
+from ultralisk.data.calendar import NyseCalendar
 from ultralisk.data.paths import DATA_DIR, DataPaths
 from ultralisk.data.store import LocalStore
 from ultralisk.execution.alpaca import AccountSummary, AlpacaBroker, OrderRecord
@@ -469,7 +471,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="decide and log orders without sending them")
     parser.add_argument("--strategy", choices=sorted(strategies.STRATEGIES), default=strategies.LIVE_STRATEGY)
     parser.add_argument("--broker", choices=["alpaca", "tradestation"], default="alpaca",
-                        help="where orders go; tradestation also supplies a noise strategy's live prices and bars (the calendar stays Alpaca's)")
+                        help="where orders go; tradestation also supplies a noise strategy's live prices and bars, with the NYSE calendar from rules (no Alpaca)")
     args = parser.parse_args(argv)
 
     log_dir = DataPaths().runs("stocks") / "logs"
@@ -494,7 +496,7 @@ def main(argv: list[str] | None = None) -> int:
             creds = TradeStationCredentials.from_env()
             http = TradeStationHttp(creds)
             broker = TradeStationBroker(http, creds.account_id)
-            noise_data: NoiseLiveProvider = TradeStationDataProvider(http, AlpacaDataProvider.from_env())
+            noise_data: NoiseLiveProvider = TradeStationDataProvider(http, NyseCalendar())
         else:
             broker = AlpacaBroker.from_env()
             noise_data = AlpacaDataProvider.from_env()

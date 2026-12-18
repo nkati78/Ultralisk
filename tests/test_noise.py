@@ -121,6 +121,28 @@ def test_backtest_takes_a_custom_check_schedule() -> None:
     assert result.daily[-1].fills == 0
 
 
+def test_backtest_sizes_a_day_position_by_the_gap() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
+    result = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, entry_scale=lambda gap, side: 0.5)
+    shares = _long(5_000.0 / 103.0)
+    assert result.daily[-1].nav == pytest.approx(10_000.0 - 2 * shares * 103.0 * 1e-4)
+
+
+def test_backtest_skips_the_hold_after_a_day_held_long_when_told() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
+    result = run_noise_backtest(provider, NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY, close_scale=lambda side: 0.0 if side > 0 else 1.0)
+    assert result.daily[-1].net_exposure == 0.0
+
+
+def test_backtest_exit_buffer_keeps_a_long_that_dips_just_below_the_band() -> None:
+    today = _trend(100.0, 101.0, 20)
+    today[50:60] = [[100.56] * 4 + [1000.0]] * 10  # at 10:30 below the upper band (~100.576), above the buffered one (~100.538)
+    plain = run_noise_backtest(FakeMinuteHistory(today), NOISE_QQQ, DAYS[-2], DAY)
+    buffered = run_noise_backtest(FakeMinuteHistory(today), NOISE_QQQ, DAYS[-2], DAY, exit_buffer=0.5)
+    assert plain.daily[-1].fills == 4  # out at 10:30, back in at 11:00, flat at the close
+    assert buffered.daily[-1].fills == 2  # held through the dip
+
+
 def test_backtest_stays_flat_on_a_quiet_day() -> None:
     result = run_noise_backtest(FakeMinuteHistory(_quiet(100.0, 0.1)), NOISE_QQQ, DAYS[-2], DAY)
     assert result.daily[-1].fills == 0 and result.daily[-1].nav == 10_000.0

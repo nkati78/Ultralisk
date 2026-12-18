@@ -106,6 +106,9 @@ def run_noise_backtest(
     day_mode: Callable[[date], str] | None = None,  # day -> "long_short", "long_only" or "flat" (no day trades); default from the strategy
     checks: Callable[[int], list[int]] | None = None,  # session minutes -> check minutes; default noise.check_minutes
     vwap_exit: bool = True,  # False: exit on the band alone (trials 57-61)
+    close_scale: Callable[[int], float] | None = None,  # side held at the close (1, -1, 0) -> multiplier on that night's hold (trial 66)
+    exit_buffer: float = 0.0,  # fraction of the band's sigma a position gives back before its exit band (trial 67)
+    entry_scale: Callable[[float, int], float] | None = None,  # (open / previous close - 1, side) -> multiplier on a day position's size (trial 68)
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
@@ -172,13 +175,22 @@ def run_noise_backtest(
             upper, lower = noise.bands(levels, session.open, k)
             side = (shares > 0) - (shares < 0)
             vwap = (noise.vwap(rows[:k + 1]) or price) if vwap_exit else (upper + lower) / 2  # between the bands: the bands decide
-            new = noise.decide(side, price, upper, lower, vwap, mode == "long_short")
+            if exit_buffer and side:  # exit on looser bands; an exit is then a fresh decision on the entry bands
+                high, low = max(session.open, levels.prev_close), min(session.open, levels.prev_close)
+                give = exit_buffer * (upper / high - 1)
+                held = noise.decide(side, price, upper - high * give, lower + low * give, vwap, mode == "long_short")
+                new = side if held == side else noise.decide(0, price, upper, lower, vwap, mode == "long_short")
+            else:
+                new = noise.decide(side, price, upper, lower, vwap, mode == "long_short")
             if new != side:
-                target = noise.target_shares(new, levels.size, cash + shares * fill, fill)
+                scale = entry_scale(session.open / levels.prev_close - 1, new) if entry_scale and new else 1.0
+                target = noise.target_shares(new, levels.size * scale, cash + shares * fill, fill)
                 if target != shares:
                     trade(target - shares, fill)
         last = fills[-1] or tsession.close
         size = strategy.overnight * (overnight_scale(day) if overnight_scale else 1.0)
+        if close_scale:
+            size *= close_scale((shares > 0) - (shares < 0))
         overnight = noise.target_shares(1, size, cash + shares * last, last)
         if overnight != shares:
             trade(overnight - shares, last)

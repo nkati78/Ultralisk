@@ -5,6 +5,8 @@
 #       # a strategy other than LIVE_STRATEGY, orders at TradeStation, started early for a 07:00 pre-market sale
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Options noise_qqq_0dte   # the options side:
 #       a separate task "Ultralisk Options" running python -m ultralisk.options.live --strategy NAME (-Remove works with it too)
+#   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Data   # weekly backtest data top-up:
+#       a separate task "Ultralisk Data" running scripts\update_market_data.py on Saturdays at -StartEt (default here 09:00 ET)
 # The task starts at 08:45 US Eastern (-StartEt to change it) (converted to this machine's time zone). Ultralisk itself
 # exits on market holidays and stops at the close. It runs as you, whether or not you are logged on
 # (S4U logon: no stored password, no network-share access, which it doesn't need), using the
@@ -12,13 +14,14 @@
 # needs an administrator PowerShell. -Interactive registers the old way instead (only while logged
 # on, no admin needed): a reboot overnight then skips the day until you log on.
 
-param([switch]$Remove, [string]$Options = "", [switch]$Interactive, [string]$Strategy = "", [string]$Broker = "", [string]$StartEt = "08:45")
+param([switch]$Remove, [string]$Options = "", [switch]$Data, [switch]$Interactive, [string]$Strategy = "", [string]$Broker = "", [string]$StartEt = "")
 $ErrorActionPreference = "Stop"
 
-$taskName = if ($Options) { "Ultralisk Options" } else { "Ultralisk" }
-$module = if ($Options) { "-m ultralisk.options.live --strategy $Options" } else { "-m ultralisk.live" }
-if (-not $Options -and $Strategy) { $module += " --strategy $Strategy" }
-if (-not $Options -and $Broker) { $module += " --broker $Broker" }
+$taskName = if ($Data) { "Ultralisk Data" } elseif ($Options) { "Ultralisk Options" } else { "Ultralisk" }
+$module = if ($Data) { "scripts\update_market_data.py" } elseif ($Options) { "-m ultralisk.options.live --strategy $Options" } else { "-m ultralisk.live" }
+if (-not $StartEt) { $StartEt = if ($Data) { "09:00" } else { "08:45" } }
+if (-not $Options -and -not $Data -and $Strategy) { $module += " --strategy $Strategy" }
+if (-not $Options -and -not $Data -and $Broker) { $module += " --broker $Broker" }
 if ($Remove) {
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
     Write-Output "Removed scheduled task '$taskName'."
@@ -37,7 +40,8 @@ $startEastern = [DateTime]::SpecifyKind([DateTime]::Today.AddHours($hour).AddMin
 $startLocal = [TimeZoneInfo]::ConvertTime($startEastern, $eastern, [TimeZoneInfo]::Local)
 
 $action = New-ScheduledTaskAction -Execute $python -Argument $module -WorkingDirectory $repo
-$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Tuesday, Wednesday, Thursday, Friday -At $startLocal
+$days = if ($Data) { @("Saturday") } else { @("Monday", "Tuesday", "Wednesday", "Thursday", "Friday") }
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $days -At $startLocal
 $settings = New-ScheduledTaskSettingsSet `
     -WakeToRun `
     -StartWhenAvailable `
@@ -49,5 +53,5 @@ $logon = if ($Interactive) { "Interactive" } else { "S4U" }
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType $logon -RunLevel Limited
 
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
-    -Description "${taskName}: one trading day (logs in the data dir)" -Force | Out-Null
-Write-Output ("Scheduled '$taskName' weekdays at {0:HH:mm} local ({5} ET), logon {1}, running {2} {3} in {4}" -f $startLocal, $logon, $python, $module, $repo, $StartEt)
+    -Description "${taskName}: $(if ($Data) { "weekly backtest data top-up" } else { "one trading day" }) (logs in the data dir)" -Force | Out-Null
+Write-Output ("Scheduled '$taskName' $($days -join ',') at {0:HH:mm} local ({5} ET), logon {1}, running {2} {3} in {4}" -f $startLocal, $logon, $python, $module, $repo, $StartEt)

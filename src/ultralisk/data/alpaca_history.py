@@ -306,6 +306,44 @@ class AlpacaHistoryProvider:
         self._log(f"ETF spreads: {len(etf_days)} days to sample")
         self._parallel(etf_days, lambda d: self.spreads(list(etfs), d, 1), "ETF spreads", workers)
 
+    def download_etfs(self, start: date, end: date, workers: int = 4) -> None:
+        """Top up the cache with the ETFs only (MINUTE_ETFS, BASKET_ETFS, LEVERED_ETFS, BENCHMARK) from `start` to
+        `end`: daily bars merged into each day's file, 1-minute bars and spreads. For days after the index change
+        list was fetched, where member stocks can't be downloaded (`download`/`download-1m` refuse them).
+        Resumable: a day already holding a symbol isn't fetched again."""
+        etfs = sorted({*MINUTE_ETFS, *BASKET_ETFS, *LEVERED_ETFS, BENCHMARK})
+        days = self.trading_days(start, end)
+        if not days:
+            return
+        self._log(f"ETFs: {days[0]} .. {days[-1]} ({len(days)} days)")
+        self._download_daily_merge(etfs, days)
+        self._parallel(days, lambda d: self._add_minute_bars(etfs, d), "ETF 1-minute bars", workers)
+        todo = [d for d in days if set(etfs) - set(self._spreads.load(SPREAD_KIND, d) or {})]
+        self._parallel(todo, lambda d: self.spreads(etfs, d, 1), "ETF spreads", workers)
+
+    def _download_daily_merge(self, symbols: list[str], days: list[date]) -> None:
+        """Daily bars for `symbols` over `days`, added to whatever each day's file already holds."""
+        from alpaca.data.enums import Adjustment, DataFeed
+        from alpaca.data.requests import StockBarsRequest
+        from alpaca.data.timeframe import TimeFrame
+
+        response = self._data.get_stock_bars(StockBarsRequest(
+            symbol_or_symbols=symbols, timeframe=TimeFrame.Day,
+            start=datetime.combine(days[0], time(), EASTERN),
+            # the free plan refuses SIP data under 15 minutes old
+            end=min(datetime.combine(days[-1], time(23, 59), EASTERN), datetime.now(EASTERN) - timedelta(minutes=16)),
+            adjustment=Adjustment.ALL, feed=DataFeed.SIP,
+        ))
+        by_day: dict[date, dict[str, list[float]]] = {d: {} for d in days}
+        for sid, bars in response.data.items():
+            for b in bars:
+                if (d := b.timestamp.astimezone(EASTERN).date()) in by_day:
+                    by_day[d][sid] = [float(b.close), float(b.volume)]
+        for d, bars_on_day in by_day.items():
+            path = self._cache / "daily" / f"{d.isoformat()}.json.gz"
+            _save(path, (_load(path) or {}) | bars_on_day)
+        self._daily.clear()
+
     def _add_minute_bars(self, symbols: list[str], day: date) -> None:
         """Add to a cached day's 1-minute bars any of `symbols` it lacks."""
         path = self._cache / MINUTE_BARS_DIR / f"{day.isoformat()}.json.gz"

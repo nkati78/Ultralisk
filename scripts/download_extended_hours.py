@@ -45,6 +45,7 @@ def main() -> None:
     parser.add_argument("--symbol", default="QQQ")
     parser.add_argument("--times", type=lambda v: [time.fromisoformat(t) for t in v.split(",")], default=SAMPLE_TIMES)
     parser.add_argument("--days-file", type=Path)
+    parser.add_argument("--refresh", action="store_true", help="re-download the years' bar files even if cached (the current year grows)")
     args = parser.parse_args()
     symbol = args.symbol
     folder = DataPaths().stock_market / "extended"
@@ -53,15 +54,17 @@ def main() -> None:
 
     for year in range(args.start.year, args.end.year + 1):
         path = folder / f"{symbol}_{year}.json.gz"
-        if path.exists():
+        if path.exists() and not args.refresh:
             continue
         bars = client.get_stock_bars(StockBarsRequest(
             symbol_or_symbols=symbol, timeframe=TimeFrame.Minute, feed=DataFeed.SIP, adjustment=Adjustment.ALL,
             start=datetime(year, 1, 1, tzinfo=timezone.utc),
             end=min(datetime(year + 1, 1, 1, tzinfo=timezone.utc), datetime.now(timezone.utc) - timedelta(minutes=16)),
         )).data.get(symbol, [])
-        with gzip.open(path, "wt") as f:
+        partial = path.with_suffix(".part")  # replaced in one step, so a failed refresh keeps the old file
+        with gzip.open(partial, "wt") as f:
             json.dump([[b.timestamp.isoformat(), b.open, b.high, b.low, b.close, b.volume] for b in bars], f)
+        partial.replace(path)
         print(year, len(bars), "bars", flush=True)
 
     spreads_path = folder / f"{symbol}_spreads.json"

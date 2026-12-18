@@ -80,6 +80,14 @@ python scripts/download_extended_hours.py --symbol TQQQ --start 2016-04-01 --end
 python -m ultralisk.backtest run --start 2016-04-01 --end 2025-12-31 --strategy ultralisk_strategy   # sells the hold at 07:00: needs the extended-hours data
 ```
 
+After the first download, `scripts/update_market_data.py` keeps it current: the ETFs (QQQ, TQQQ, SPY and the
+others), QQQ and TQQQ extended hours, and VIX/VXN (with `FRED_API_KEY`) up to the last completed session. Index
+members' data stops at the date of the index change list. To run it every Saturday at 09:00 ET (admin PowerShell):
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Data   # "Ultralisk Data" task; log in market/logs/update_<date>.log
+```
+
 The caches run to 2026-12-01 for index members and to 2026-12-15 for the ETFs (SPY, QQQ, TQQQ, QLD and the
 basket ETFs): index membership after 2026-12-02 isn't known yet, so stock downloads refuse later days.
 

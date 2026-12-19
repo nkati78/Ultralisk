@@ -1,13 +1,13 @@
-"""ultralisk_strategy checking every 5, 10 or 15 minutes instead of 30 (stock trials 63-65).
+"""ultralisk_strat checking every 5, 10 or 15 minutes instead of 30 (stock trials 63-65).
 
     python scripts/measure_check_intervals.py
 
 Declared 2026-12-18 before any result was seen, at the user's request. Three variants of the live strategy that
 change only `check_minutes` (the noise-band checks: decide on the close of the minute before each check, fill at
-the next minute's first trade): 63 `ultralisk_strategy_5min` (checks 09:35, 09:40 ... 15:55), 64
-`ultralisk_strategy_10min` (09:40 ... 15:50), 65 `ultralisk_strategy_15min` (09:45 ... 15:45). Everything else as
-`ultralisk_strategy`: QQQ decisions, TQQQ orders, size min(1, 2% / 14-day vol), 100% of equity held overnight and
-sold from 07:00. Baseline: `ultralisk_strategy` (30 minutes) in the same run of `run_noise_backtest` (trial 53's
+the next minute's first trade): 63 `ultralisk_strat_5min` (checks 09:35, 09:40 ... 15:55), 64
+`ultralisk_strat_10min` (09:40 ... 15:50), 65 `ultralisk_strat_15min` (09:45 ... 15:45). Everything else as
+`ultralisk_strat`: QQQ decisions, TQQQ orders, size min(1, 2% / 14-day vol), 100% of equity held overnight and
+sold from 07:00. Baseline: `ultralisk_strat` (30 minutes) in the same run of `run_noise_backtest` (trial 53's
 engine: $10k, half-spread costs, fractional longs, whole-share shorts).
 
 Hypothesis: checking more often catches breakouts earlier but also trades more of those that reverse, and each
@@ -35,7 +35,7 @@ from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
-from ultralisk.strategies import ULTRALISK_STRATEGY
+from ultralisk.strategies import ULTRALISK_STRAT
 
 START, END = date(2016, 4, 1), date(2026, 12, 17)
 OUT = "trial63_65_check_intervals.txt"
@@ -43,7 +43,7 @@ VARIANTS = {63: 5, 64: 10, 65: 15}
 
 
 def strategy(minutes: int):
-    base = ULTRALISK_STRATEGY
+    base = ULTRALISK_STRAT
     return base if minutes == base.check_minutes else replace(base, name=f"{base.name}_{minutes}min", check_minutes=minutes)
 
 
@@ -60,10 +60,10 @@ def backtest(minutes: int) -> dict:
 
 
 def run() -> None:
-    minutes = [ULTRALISK_STRATEGY.check_minutes, *VARIANTS.values()]
+    minutes = [ULTRALISK_STRAT.check_minutes, *VARIANTS.values()]
     with ProcessPoolExecutor(max_workers=len(minutes)) as pool:
         runs = dict(zip(minutes, pool.map(backtest, minutes)))
-    base = runs[ULTRALISK_STRATEGY.check_minutes]
+    base = runs[ULTRALISK_STRAT.check_minutes]
     days = base["days"]
     assert all(r["days"] == days for r in runs.values())
     names = {m: strategy(m).name for m in minutes}
@@ -72,7 +72,7 @@ def run() -> None:
     out = {k: stats(days, v) | {"ten_k": 10_000 * float(np.prod(1 + v))} for k, v in rets.items()}
     for m, r in runs.items():
         out[names[m]] |= {"turnover": r["turnover"], "fills": r["fills"]}
-    shown = [names[m] for m in sorted(VARIANTS.values())] + [names[ULTRALISK_STRATEGY.check_minutes], "SPY"]
+    shown = [names[m] for m in sorted(VARIANTS.values())] + [names[ULTRALISK_STRAT.check_minutes], "SPY"]
     print(f"{days[0]} .. {days[-1]}")
     print("Year           " + "".join(f"{k:>28}" for k in shown))
     for y in sorted(out["SPY"]["by_year"]):
@@ -83,7 +83,7 @@ def run() -> None:
     print("$10k became    " + "".join(f"{out[k]['ten_k']:28,.2f}" for k in shown))
     for k in shown:
         print(line(k, out[k]) + (f"  turnover {out[k]['turnover']:.2f}x  fills {out[k]['fills']}" if k != "SPY" else ""))
-    base_name = names[ULTRALISK_STRATEGY.check_minutes]
+    base_name = names[ULTRALISK_STRAT.check_minutes]
     for trial, m in VARIANTS.items():
         ok = passes(out[names[m]], out[base_name])
         print(f"trial {trial} {names[m]} vs {base_name}: {'PASS' if ok else 'FAIL'}")

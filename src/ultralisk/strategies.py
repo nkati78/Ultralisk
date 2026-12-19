@@ -113,6 +113,14 @@ ULTRALISK_STRATEGY = replace(
     description="Ultralisk Strategy: ultralisk_3x with the overnight hold sold at 07:00 ET pre-market instead of at the open.",
 )
 
+# Renamed ultralisk_strat on 2026-12-18 (same parameters); ultralisk_strategy stays registered for the trial log
+# (trials 55-70 and their baselines ran under it).
+ULTRALISK_STRAT = replace(
+    ULTRALISK_STRATEGY,
+    name="ultralisk_strat",
+    description="ultralisk_3x with the overnight hold sold at 07:00 ET pre-market instead of at the open.",
+)
+
 # Trials 36-37: the same two versions on QLD (2x daily QQQ).
 TIDEWATER_QLD = replace(TIDEWATER, name="tidewater_qld", description="Tidewater's rule on QLD: bands, size and orders all from QLD.", symbol="QLD")
 TIDEWATER_QQQ_TO_QLD = replace(
@@ -134,7 +142,7 @@ TIDEWATER_MARGIN_2X = replace(
 )
 
 # The ultralisk_* family (named 2026-12-15): the Tidewater strategies above renamed for easier reference, same
-# parameters. ultralisk_<leverage>[_<how>]; ultralisk_strategy (above) is the 3x version with the 07:00 sale.
+# parameters. ultralisk_<leverage>[_<how>]; ultralisk_strat (above) is the 3x version with the 07:00 sale.
 # The tidewater_* names stay registered so the trial log still resolves.
 ULTRALISK_1X = replace(TIDEWATER, name="ultralisk_1x", description="Noise-boundary momentum on QQQ during the day, plus 100% of equity long QQQ from the close to the next open.")
 ULTRALISK_1X_5MIN = replace(TIDEWATER_5M, name="ultralisk_1x_5min", description="ultralisk_1x with checks every 5 minutes instead of 30.")
@@ -148,7 +156,7 @@ STRATEGIES: dict[str, Strategy | NoiseMomentum] = {
     s.name: s
     for s in [
         REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER, TIDEWATER_5M, TIDEWATER_TQQQ, TIDEWATER_QQQ_TO_TQQQ,
-        TIDEWATER_QQQ_TO_TQQQ_0700, ULTRALISK_STRATEGY, TIDEWATER_QLD, TIDEWATER_QQQ_TO_QLD, TIDEWATER_MARGIN_2X,
+        TIDEWATER_QQQ_TO_TQQQ_0700, ULTRALISK_STRATEGY, ULTRALISK_STRAT, TIDEWATER_QLD, TIDEWATER_QQQ_TO_QLD, TIDEWATER_MARGIN_2X,
         ULTRALISK_1X, ULTRALISK_1X_5MIN, ULTRALISK_2X_MARGIN, ULTRALISK_2X_QLD, ULTRALISK_2X_QLD_OWN_BANDS,
         ULTRALISK_3X, ULTRALISK_3X_OWN_BANDS,
     ]

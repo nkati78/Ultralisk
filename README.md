@@ -8,7 +8,7 @@ take `--strategy NAME`. The main ones:
 
 | Strategy | What it does | Status |
 |---|---|---|
-| `ultralisk_strategy` | `ultralisk_3x` with last night's hold sold at 07:00 ET pre-market | Chosen for real money at TradeStation; on TradeStation's simulated account from 18 Dec 2026 |
+| `ultralisk_strat` | `ultralisk_3x` with last night's hold sold at 07:00 ET pre-market | Chosen for real money at TradeStation; on TradeStation's simulated account from 18 Dec 2026 |
 | `ultralisk_3x` | `ultralisk_1x`'s QQQ decisions and sizes, every order in TQQQ (3x QQQ) | Default; paper traded on Alpaca 14-17 Dec 2026 |
 | `ultralisk_1x` | Noise-boundary momentum on QQQ during the day, plus QQQ held overnight | Paper traded 8-10 Dec 2026 |
 | `ultralisk_2x_margin`, `ultralisk_2x_qld`, `ultralisk_3x_own_bands`, ... | Other leverage routes, tested and not used | Research |
@@ -57,7 +57,7 @@ A different kind of day for one ETF (QQQ), long or short (`src/ultralisk/pipelin
 1. Pre-market: from the previous 14 sessions' 1-minute bars, the average move from the open at each minute (the "noise area"); the size is min(1, 2% / the last 14 days' daily volatility) of equity.
 2. Every 30 minutes from 10:00: buy if the price is above max(open, yesterday's close) × (1 + noise), sell short if below min(...) × (1 − noise); exit a long below max(upper band, VWAP), a short above min(lower band, VWAP). Longs in fractional shares, shorts in whole shares (Alpaca doesn't short fractional shares; TradeStation has no fractions at all).
 3. One minute before the close, go flat (`noise_qqq`), or for the `ultralisk_*` strategies buy the fund worth 100% of equity (one order for the difference).
-4. Next morning, sell that overnight hold: at the 09:30 open, or for `ultralisk_strategy` at 07:00 ET pre-market with a limit order (see TradeStation below).
+4. Next morning, sell that overnight hold: at the 09:30 open, or for `ultralisk_strat` at 07:00 ET pre-market with a limit order (see TradeStation below).
 
 It only trades its ETF; other holdings in the account are left alone. With `trade_symbol` (`ultralisk_3x`) the bands,
 prices and VWAP still come from QQQ, but the position, sizing and every order are in the other fund (TQQQ).
@@ -77,7 +77,7 @@ python -m ultralisk.backtest run --start 2021-12-01 --end 2024-12-31 --strategy 
 python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
 python -m ultralisk.backtest run --start 2016-04-01 --end 2024-12-31 --strategy ultralisk_3x   # needs the 1-minute bars
 python scripts/download_extended_hours.py --symbol TQQQ --start 2016-04-01 --end 2026-12-15   # 04:00-20:00 bars and pre-market spreads
-python -m ultralisk.backtest run --start 2016-04-01 --end 2025-12-31 --strategy ultralisk_strategy   # sells the hold at 07:00: needs the extended-hours data
+python -m ultralisk.backtest run --start 2016-04-01 --end 2025-12-31 --strategy ultralisk_strat   # sells the hold at 07:00: needs the extended-hours data
 ```
 
 After the first download, `scripts/update_market_data.py` keeps it current: the ETFs (QQQ, TQQQ, SPY and the
@@ -92,8 +92,8 @@ The caches run to 2026-12-01 for index members and to 2026-12-15 for the ETFs (S
 basket ETFs): index membership after 2026-12-02 isn't known yet, so stock downloads refuse later days.
 
 Headline results ($10k, half-spread costs, compounded a year, 22 Apr 2016 - 31 Dec 2025; SPY 14.8%, Sharpe 0.87):
-`ultralisk_1x` 25.7%, Sharpe 1.51; `ultralisk_3x` 69.1%, Sharpe 1.35, worst drawdown 64%; `ultralisk_strategy`
-70.5%, Sharpe 1.45, worst drawdown 57%. In 2026 to 15 Dec: `ultralisk_strategy` +49%, SPY +2%. Every trial, failures
+`ultralisk_1x` 25.7%, Sharpe 1.51; `ultralisk_3x` 69.1%, Sharpe 1.35, worst drawdown 64%; `ultralisk_strat`
+70.5%, Sharpe 1.45, worst drawdown 57%. In 2026 to 15 Dec: `ultralisk_strat` +49%, SPY +2%. Every trial, failures
 included, is in [docs/STOCKS.md](docs/STOCKS.md).
 
 Research periods are fixed in `src/ultralisk/backtest/periods.py`: tune on in-sample (Apr 2016 –
@@ -224,12 +224,12 @@ python -m ultralisk.execution.tradestation login   # browser sign-in; stores TRA
 # TRADESTATION_SIM=false only to trade real money (default: simulated account)
 ```
 
-The planned real-money strategy is `ultralisk_strategy` (Ultralisk Strategy): `ultralisk_3x` with
+The planned real-money strategy is `ultralisk_strat` (Ultralisk Strategy): `ultralisk_3x` with
 last night's hold sold at 07:00 ET pre-market, by a Day+ limit order 0.5% under TradeStation's real-time bid
 (unfilled after a minute: cancelled and sold at the open). It needs the task started before 07:00 ET:
 
 ```
-powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Strategy ultralisk_strategy -Broker tradestation -StartEt 06:45
+powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Strategy ultralisk_strat -Broker tradestation -StartEt 06:45
 ```
 
 On Alpaca there is no pre-market bid on the free data plan, so the same strategy sells at the open.

@@ -1,4 +1,4 @@
-"""Three refinements of ultralisk_strategy suggested by a day-trade diagnostic (stock trials 66-68).
+"""Three refinements of ultralisk_strat suggested by a day-trade diagnostic (stock trials 66-68).
 
     python scripts/measure_intraday_refinements.py
 
@@ -10,18 +10,18 @@ at the very next check, trades held to the close made +149; entries in the openi
 +1 bp a night (t 0.1, sd 337 bps) after days that ended short vs +16 after flat days. Those numbers were cut from
 the same span the trials are judged on, so each is expected to look better here than it will live.
 
-Each variant changes one thing, through run_noise_backtest's hooks, against `ultralisk_strategy` itself in the same
+Each variant changes one thing, through run_noise_backtest's hooks, against `ultralisk_strat` itself in the same
 run (trial 53's engine: $10k, half-spread costs, fractional longs, whole-share shorts, hold sold from 07:00):
 
-- 66 `ultralisk_strategy_no_hold_after_short` (`close_scale`): no overnight hold on nights the day trades end short
+- 66 `ultralisk_strat_no_hold_after_short` (`close_scale`): no overnight hold on nights the day trades end short
   (the 15:59 trade only buys the short back); every other night as now. Hypothesis: a short at the close marks a
   falling day, after which the overnight drift is absent and the tail is widest. Expected: about 14% of nights
   skipped, return within 2 points a year of the baseline, worst drawdown 0-10 points smaller, Sharpe +0.02-0.1.
-- 67 `ultralisk_strategy_exit_buffer` (`exit_buffer=0.5`): a position exits only once price is back inside the band by
+- 67 `ultralisk_strat_exit_buffer` (`exit_buffer=0.5`): a position exits only once price is back inside the band by
   half its sigma (long: below max(open, previous close) x (1 + sigma/2), or VWAP if that is higher; short mirrored);
   entries unchanged. Hypothesis: many band exits are whipsaws one check after entry. Expected: turnover 10-20% lower,
   return -5 to +5 points a year (fewer whipsaws vs bigger losses on real reversals), Sharpe within 0.1.
-- 68 `ultralisk_strategy_gap_sized` (`entry_scale`): full size for day positions entered in the direction of an
+- 68 `ultralisk_strat_gap_sized` (`entry_scale`): full size for day positions entered in the direction of an
   opening gap larger than 0.3% (long after a gap up, short after a gap down), half size otherwise. Hypothesis: a gap
   carries information that the breakout confirms. Expected: return 5-15 points a year lower (half size on ~57% of
   trades that still earn), Sharpe +0-0.1, a smaller day-leg drawdown: a fail on return.
@@ -44,12 +44,12 @@ from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
-from ultralisk.strategies import ULTRALISK_STRATEGY
+from ultralisk.strategies import ULTRALISK_STRAT
 
 START, END = date(2016, 4, 1), date(2026, 12, 17)
 OUT = "trial66_68_intraday_refinements.txt"
 GAP = 0.003
-BASE = ULTRALISK_STRATEGY.name
+BASE = ULTRALISK_STRAT.name
 VARIANTS = {66: "no_hold_after_short", 67: "exit_buffer", 68: "gap_sized"}
 
 
@@ -67,7 +67,7 @@ HOOKS = {"": {}, "no_hold_after_short": {"close_scale": no_hold_after_short}, "e
 
 def backtest(variant: str) -> dict:
     """One run, in its own process: days, daily returns, SPY's, turnover and fills."""
-    strategy = replace(ULTRALISK_STRATEGY, name=f"{BASE}_{variant}") if variant else ULTRALISK_STRATEGY
+    strategy = replace(ULTRALISK_STRAT, name=f"{BASE}_{variant}") if variant else ULTRALISK_STRAT
     result = run_noise_backtest(AlpacaHistoryProvider.from_env(), strategy, START, END, initial_cash=CASH, benchmark="SPY",
                                 **HOOKS[variant])
     return {"name": strategy.name, "days": [d.day for d in result.daily], "rets": [d.daily_return for d in result.daily],

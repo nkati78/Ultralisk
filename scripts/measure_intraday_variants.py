@@ -1,24 +1,24 @@
-"""Five changes to ultralisk_strategy's day trading (stock trials 57-61).
+"""Five changes to ultralisk_strat's day trading (stock trials 57-61).
 
     python scripts/measure_intraday_variants.py
 
 Declared 2026-12-16 before any result was seen, at the user's request (the overnight hold is settled; this looks
-for gains in the day part). Each variant changes one thing in `ultralisk_strategy` (QQQ noise bands checked every
+for gains in the day part). Each variant changes one thing in `ultralisk_strat` (QQQ noise bands checked every
 30 minutes from 10:00, orders in TQQQ, the hold sold at 07:00) through run_noise_backtest's hooks, so the
 baseline is trial 53's engine: $10k, half-spread costs, fractional longs, whole-share shorts.
 
-- 57 `ultralisk_strategy_long_only`: no intraday shorts. QQQ drifts up, so a short trades against the drift; shorts
+- 57 `ultralisk_strat_long_only`: no intraday shorts. QQQ drifts up, so a short trades against the drift; shorts
   are also whole shares only. Expected: return 2-8 points a year below the baseline (shorts earned in 2018 and
   2022), Sharpe within 0.1. Fail.
-- 58 `ultralisk_strategy_trend_shorts`: shorts only when QQQ's previous close is below its 200-day average of
+- 58 `ultralisk_strat_trend_shorts`: shorts only when QQQ's previous close is below its 200-day average of
   closes (last 1-minute closes, cached from 2016-04, so the filter starts once 200 closes exist, about Jan 2017;
   before then shorts are allowed). Expected: within 3 points of the baseline, smaller losses in rallies. Unsure.
-- 59 `ultralisk_strategy_0945`: an extra check at 09:45 (decided on the 09:44 close) before the 10:00 ... 15:30
+- 59 `ultralisk_strat_0945`: an extra check at 09:45 (decided on the 09:44 close) before the 10:00 ... 15:30
   ones. Expected: 1-5 points below; faster checks traded more breakouts that reversed (trials 14, 31). Fail.
-- 60 `ultralisk_strategy_skip_quiet`: no day trades when the previous VXN close is below the 25th percentile of the
+- 60 `ultralisk_strat_skip_quiet`: no day trades when the previous VXN close is below the 25th percentile of the
   252 closes before it (quiet markets, fewer real breakouts); the overnight hold is still bought. Expected: 2-6
   points below (the day leg also earns on quiet days), Sharpe within 0.1. Fail.
-- 61 `ultralisk_strategy_band_exit`: exit a long below the upper band, a short above the lower band, without the
+- 61 `ultralisk_strat_band_exit`: exit a long below the upper band, a short above the lower band, without the
   VWAP (the rule exits at max(band, VWAP) / min(band, VWAP)). Expected: within 3 points, a little worse;
   Zarattini et al. found the VWAP exit helps.
 
@@ -47,7 +47,7 @@ from ultralisk.backtest.runner import run_noise_backtest
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
 from ultralisk.pipeline import noise
-from ultralisk.strategies import ULTRALISK_STRATEGY
+from ultralisk.strategies import ULTRALISK_STRAT
 
 PERIODS = {"2016-2025": (date(2016, 4, 1), date(2025, 12, 31)), "2026": (date(2026, 1, 1), date(2026, 12, 15))}
 OUT = "trial57_61_intraday.txt"
@@ -105,7 +105,7 @@ def results_table(full: dict[str, dict], days: list[date]) -> str:
 
 def run() -> None:
     provider = AlpacaHistoryProvider.from_env()
-    base = ULTRALISK_STRATEGY
+    base = ULTRALISK_STRAT
     variants = {
         57: ("long_only", {"day_mode": lambda day: "long_only"}),
         58: ("trend_shorts", {"day_mode": trend_shorts(provider)}),

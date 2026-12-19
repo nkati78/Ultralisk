@@ -1,12 +1,12 @@
-"""ultralisk_strategy with the overnight hold only, no day trades (stock trial 62).
+"""ultralisk_strat with the overnight hold only, no day trades (stock trial 62).
 
     python scripts/measure_overnight_only.py
 
-Declared 2026-12-17 before any result was seen, at the user's request. `ultralisk_strategy_overnight_only`: the
+Declared 2026-12-17 before any result was seen, at the user's request. `ultralisk_strat_overnight_only`: the
 live strategy's overnight leg alone. Each session it buys TQQQ worth 100% of equity at the first trade of the last
-minute and sells it at the first pre-market trade from 07:00 (else the open), as `ultralisk_strategy`; the noise-band
+minute and sells it at the first pre-market trade from 07:00 (else the open), as `ultralisk_strat`; the noise-band
 day trades are switched off (run_noise_backtest `day_mode="flat"`, as trial 60's quiet days). Baseline:
-`ultralisk_strategy` itself in the same run (trial 53's engine: $10k, half-spread costs, fractional longs,
+`ultralisk_strat` itself in the same run (trial 53's engine: $10k, half-spread costs, fractional longs,
 whole-share shorts).
 
 Hypothesis: the day trades and the overnight hold earn separately and are nearly uncorrelated (trial 25: -0.05 on
@@ -31,7 +31,7 @@ from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
-from ultralisk.strategies import ULTRALISK_STRATEGY
+from ultralisk.strategies import ULTRALISK_STRAT
 
 START, END = date(2016, 4, 1), date(2026, 12, 15)
 OUT = "trial62_overnight_only.txt"
@@ -39,7 +39,7 @@ OUT = "trial62_overnight_only.txt"
 
 def run() -> None:
     provider = AlpacaHistoryProvider.from_env()
-    base = ULTRALISK_STRATEGY
+    base = ULTRALISK_STRAT
     test = replace(base, name=f"{base.name}_overnight_only")
     runs = {
         base.name: run_noise_backtest(provider, base, START, END, initial_cash=CASH, benchmark="SPY"),

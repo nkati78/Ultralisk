@@ -3,15 +3,15 @@
     python scripts/measure_exit_buffer_neighbours.py
 
 Declared 2026-12-18 before any backtest of them was run, at the user's request, after trial 67
-(`ultralisk_strategy_exit_buffer`, buffer 0.5) passed with 79.7% a year vs the baseline's 71.4%. That buffer was the
+(`ultralisk_strat_exit_buffer`, buffer 0.5) passed with 79.7% a year vs the baseline's 71.4%. That buffer was the
 only value tried and was chosen from a diagnostic on the same span, so a pass could be a lucky pick. This runs the
 two neighbours, changing nothing else (`run_noise_backtest(exit_buffer=)`: a position exits only once price is back
 inside its band by that fraction of the band's sigma; entries unchanged):
 
-- 69 `ultralisk_strategy_exit_buffer_025`: buffer 0.25.
-- 70 `ultralisk_strategy_exit_buffer_075`: buffer 0.75.
+- 69 `ultralisk_strat_exit_buffer_025`: buffer 0.25.
+- 70 `ultralisk_strat_exit_buffer_075`: buffer 0.75.
 
-Trial 67's 0.5 is re-run alongside (deterministic, not a new trial) with `ultralisk_strategy` as the baseline, same
+Trial 67's 0.5 is re-run alongside (deterministic, not a new trial) with `ultralisk_strat` as the baseline, same
 engine and settings as trials 66-68 ($10k, half-spread costs, fractional longs, whole-share shorts, hold sold from
 07:00), same span 2016-04-01..2026-12-17, so the four columns are comparable.
 
@@ -36,18 +36,18 @@ from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
-from ultralisk.strategies import ULTRALISK_STRATEGY
+from ultralisk.strategies import ULTRALISK_STRAT
 
 START, END = date(2016, 4, 1), date(2026, 12, 17)
 OUT = "trial69_70_exit_buffer_neighbours.txt"
-BASE = ULTRALISK_STRATEGY.name
+BASE = ULTRALISK_STRAT.name
 TRIALS = {69: ("exit_buffer_025", 0.25), 70: ("exit_buffer_075", 0.75)}
 BUFFERS = {"": 0.0, "exit_buffer_025": 0.25, "exit_buffer": 0.5, "exit_buffer_075": 0.75}
 
 
 def backtest(variant: str) -> dict:
     """One run, in its own process: days, daily returns, SPY's, turnover and fills."""
-    strategy = replace(ULTRALISK_STRATEGY, name=f"{BASE}_{variant}") if variant else ULTRALISK_STRATEGY
+    strategy = replace(ULTRALISK_STRAT, name=f"{BASE}_{variant}") if variant else ULTRALISK_STRAT
     result = run_noise_backtest(AlpacaHistoryProvider.from_env(), strategy, START, END, initial_cash=CASH, benchmark="SPY",
                                 exit_buffer=BUFFERS[variant])
     return {"name": strategy.name, "days": [d.day for d in result.daily], "rets": [d.daily_return for d in result.daily],

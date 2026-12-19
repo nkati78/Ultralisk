@@ -1,4 +1,4 @@
-"""ultralisk_strategy and ultralisk_3x without the weekend hold (stock trials 55-56).
+"""ultralisk_strat and ultralisk_3x without the weekend hold (stock trials 55-56).
 
     python scripts/measure_no_weekend.py
 
@@ -7,10 +7,10 @@ skipped on nights that span a weekend: the hold bought at the session's last min
 trading day is in a later ISO week (Friday -> Monday, and Thursday -> Monday or Friday -> Tuesday around
 holidays); a mid-week holiday (Wednesday -> Friday) is still held. That evening the book goes flat at the
 last minute as on a day without `overnight`. Everything else unchanged, run through run_noise_backtest
-itself (overnight_scale = 0 on those nights), so the plain runs are trials 53 (ultralisk_strategy, 07:00
+itself (overnight_scale = 0 on those nights), so the plain runs are trials 53 (ultralisk_strat, 07:00
 sale) and 35 (ultralisk_3x, 09:30 sale): $10k, half-spread costs, fractional longs.
 
-Trial 55 `ultralisk_strategy_no_weekend` (07:00 sale), trial 56 `ultralisk_3x_no_weekend` (09:30 sale).
+Trial 55 `ultralisk_strat_no_weekend` (07:00 sale), trial 56 `ultralisk_3x_no_weekend` (09:30 sale).
 Two periods, separate runs: 2016-04-01..2025-12-31 (the verdict) and 2026-01-01..2026-12-15 (a check).
 
 Hypothesis: a weekend night carries ~2.5 days of news for one night's drift; if the overnight premium is
@@ -35,7 +35,7 @@ from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
-from ultralisk.strategies import ULTRALISK_3X, ULTRALISK_STRATEGY
+from ultralisk.strategies import ULTRALISK_3X, ULTRALISK_STRAT
 
 PERIODS = {"2016-2025": (date(2016, 4, 1), date(2025, 12, 31)), "2026": (date(2026, 1, 1), date(2026, 12, 15))}
 OUT = "trial55_56_no_weekend.txt"
@@ -58,7 +58,7 @@ def weekend_scale(sessions: list[date]):
 
 def run() -> None:
     provider = AlpacaHistoryProvider.from_env()
-    for number, strategy in ((55, ULTRALISK_STRATEGY), (56, ULTRALISK_3X)):
+    for number, strategy in ((55, ULTRALISK_STRAT), (56, ULTRALISK_3X)):
         name = f"{strategy.name}_no_weekend"
         print(f"#### trial {number}: {name} ({'07:00' if strategy.overnight_exit else '09:30'} sale)")
         results: dict[str, dict] = {}

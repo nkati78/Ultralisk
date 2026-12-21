@@ -8,8 +8,8 @@ take `--strategy NAME`. The main ones:
 
 | Strategy | What it does | Status |
 |---|---|---|
-| `ultralisk_strat` | `ultralisk_3x` with last night's hold sold at 07:00 ET pre-market | Chosen for real money at TradeStation; on TradeStation's simulated account from 18 Dec 2026 |
-| `ultralisk_3x` | `ultralisk_1x`'s QQQ decisions and sizes, every order in TQQQ (3x QQQ) | Default; paper traded on Alpaca 14-17 Dec 2026 |
+| `ultralisk_strat` | `ultralisk_3x` with last night's hold sold at 07:00 ET pre-market | Default; live with real money at TradeStation from 21 Dec 2026 (simulated account 18 Dec) |
+| `ultralisk_3x` | `ultralisk_1x`'s QQQ decisions and sizes, every order in TQQQ (3x QQQ) | Paper traded on Alpaca 14-17 Dec 2026 |
 | `ultralisk_1x` | Noise-boundary momentum on QQQ during the day, plus QQQ held overnight | Paper traded 8-10 Dec 2026 |
 | `ultralisk_2x_margin`, `ultralisk_2x_qld`, `ultralisk_3x_own_bands`, ... | Other leverage routes, tested and not used | Research |
 | `noise_qqq`, `rebound` | The day part alone; long-only 5-day reversal on large caps | Retired |
@@ -185,7 +185,7 @@ process stops, positions stay at Alpaca and are read back on restart.
 ```
 python -m ultralisk.live --dry-run     # one day: decide and log orders, send nothing
 python -m ultralisk.live               # one day: trade (paper unless ALPACA_PAPER_TRADE=false)
-python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: ultralisk_3x)
+python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: ultralisk_strat)
 python -m ultralisk.live --broker tradestation   # orders at TradeStation instead (see below)
 
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          # run every weekday (admin PowerShell)
@@ -193,7 +193,7 @@ powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  #
 ```
 
 The scheduled task starts at 08:45 ET each weekday; Ultralisk Engine exits on holidays and stops at the close
-(including 13:00 early closes); `ultralisk_3x` sells last night's TQQQ at 09:30, checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close. Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
+(including 13:00 early closes); `ultralisk_strat` sells last night's TQQQ at 07:00 pre-market (at 09:30 on Alpaca, or if the 07:00 sale doesn't fill), checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close. Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
 (prices, scores, targets, orders) is appended to `runs/stocks/decisions/<date>.jsonl`, and after the close the
 day's orders and fills are read back from Alpaca into `runs/stocks/fills/<date>.json`, with slippage in bps
 against the price seen when deciding. The machine must be on or asleep (the task wakes it);
@@ -224,7 +224,7 @@ python -m ultralisk.execution.tradestation login   # browser sign-in; stores TRA
 # TRADESTATION_SIM=false only to trade real money (default: simulated account)
 ```
 
-The planned real-money strategy is `ultralisk_strat` (Ultralisk Strategy): `ultralisk_3x` with
+The real-money strategy (live since 21 Dec 2026) is `ultralisk_strat` (Ultralisk Strategy): `ultralisk_3x` with
 last night's hold sold at 07:00 ET pre-market, by a Day+ limit order 0.5% under TradeStation's real-time bid
 (unfilled after a minute: cancelled and sold at the open). It needs the task started before 07:00 ET:
 
@@ -238,7 +238,7 @@ On Alpaca there is no pre-market bid on the free data plan, so the same strategy
 
 ```
 src/ultralisk/
-  strategies.py  Named stock/ETF strategies (signals and parameters); the live one is ultralisk_3x
+  strategies.py  Named stock/ETF strategies (signals and parameters); the live one is ultralisk_strat
   options/     The options side: SPY/QQQ option data cache, strategies, backtester, broker and live runner
   pipeline/    Orchestrator, pre-market state, the Strategy type and shared rules, intraday session, portfolio, noise-boundary momentum rule
   backtest/    Backtest runner, research periods, trial log (plus legacy simulated broker)

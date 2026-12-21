@@ -162,4 +162,4 @@ STRATEGIES: dict[str, Strategy | NoiseMomentum] = {
     ]
 }
 
-LIVE_STRATEGY = ULTRALISK_3X.name  # what the scheduled live run trades (Rebound to 2026-12-05; noise_qqq, then noise_qqq_overnight, never traded; tidewater 2026-12-08..10; tidewater_qqq_to_tqqq 2026-12-14..15, ultralisk_3x after)
+LIVE_STRATEGY = ULTRALISK_STRAT.name  # what the scheduled live run trades (Rebound to 2026-12-05; noise_qqq, then noise_qqq_overnight, never traded; tidewater 2026-12-08..10; tidewater_qqq_to_tqqq 2026-12-14..15, ultralisk_3x to 2026-12-17; ultralisk_strat on TradeStation SIM 2026-12-18, real money from 2026-12-21)

@@ -143,6 +143,12 @@ def test_backtest_exit_buffer_keeps_a_long_that_dips_just_below_the_band() -> No
     assert buffered.daily[-1].fills == 2  # held through the dip
 
 
+def test_backtest_band_scale_widens_the_bands() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
+    assert run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY).daily[-1].fills == 2
+    assert run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, band_scale=100.0).daily[-1].fills == 0  # 3% isn't beyond 100x the noise
+
+
 def test_backtest_stays_flat_on_a_quiet_day() -> None:
     result = run_noise_backtest(FakeMinuteHistory(_quiet(100.0, 0.1)), NOISE_QQQ, DAYS[-2], DAY)
     assert result.daily[-1].fills == 0 and result.daily[-1].nav == 10_000.0

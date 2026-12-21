@@ -1,6 +1,6 @@
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, time, timedelta
 from statistics import mean, stdev
 
@@ -109,6 +109,7 @@ def run_noise_backtest(
     close_scale: Callable[[int], float] | None = None,  # side held at the close (1, -1, 0) -> multiplier on that night's hold (trial 66)
     exit_buffer: float = 0.0,  # fraction of the band's sigma a position gives back before its exit band (trial 67)
     entry_scale: Callable[[float, int], float] | None = None,  # (open / previous close - 1, side) -> multiplier on a day position's size (trial 68)
+    band_scale: float = 1.0,  # multiplier on the noise per minute, so on the bands' distance from their anchors (trials 71-73)
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
@@ -136,6 +137,8 @@ def run_noise_backtest(
                 history.append(session)
             continue
         levels = noise.premarket_levels(strategy, history[-strategy.history_days:])
+        if band_scale != 1.0:
+            levels = replace(levels, sigma=[s * band_scale for s in levels.sigma])
         if cost_bps is None:
             spreads = provider.spreads([strategy.traded], provider.previous_trading_day(day), ADV_DAYS)[strategy.traded]
             cost = half_spread_bps(spreads) if spreads else 0.0

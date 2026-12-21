@@ -110,6 +110,7 @@ def run_noise_backtest(
     exit_buffer: float = 0.0,  # fraction of the band's sigma a position gives back before its exit band (trial 67)
     entry_scale: Callable[[float, int], float] | None = None,  # (open / previous close - 1, side) -> multiplier on a day position's size (trial 68)
     band_scale: float = 1.0,  # multiplier on the noise per minute, so on the bands' distance from their anchors (trials 71-73)
+    fee_bps: float = 0.0,  # broker fee per trade in bps of notional, on top of the spread cost, the pre-market sale included (trial 83)
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
@@ -153,7 +154,7 @@ def run_noise_backtest(
 
         def trade(quantity: float, price: float) -> None:
             nonlocal cash, shares, traded, n_fills
-            cash -= quantity * price + abs(quantity) * price * cost / 10_000
+            cash -= quantity * price + abs(quantity) * price * (cost + fee_bps) / 10_000
             shares += quantity
             traded += abs(quantity) * price
             n_fills += 1
@@ -162,7 +163,7 @@ def run_noise_backtest(
             cash += cash * margin_rate * (day - daily[-1].day).days / 360
         if shares > 0 and strategy.overnight_exit and premarket_sale and (sale := premarket_sale(strategy.traded, day, strategy.overnight_exit)):
             price, sale_cost = sale  # the overnight hold, sold before the open
-            cash += shares * price * (1 - sale_cost / 10_000)
+            cash += shares * price * (1 - (sale_cost + fee_bps) / 10_000)
             traded += shares * price
             n_fills += 1
             shares = 0.0

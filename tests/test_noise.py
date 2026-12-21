@@ -437,3 +437,13 @@ def test_live_day_decides_on_the_signal_fund_and_trades_another(tmp_path: Path) 
     assert broker.shares == {"AAPL": 5.0, "TQQQ": day}
     records = [json.loads(line) for line in (tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()]
     assert records[1]["price"] == 103.0 and records[1]["traded_price"] == 51.5 and records[1]["new_side"] == 1
+
+
+def test_backtest_fee_bps_is_charged_on_every_fill() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
+    plain = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0)
+    fee = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, fee_bps=10.0)
+    charged = plain.daily[-1].nav - fee.daily[-1].nav
+    assert charged > 0
+    assert abs(charged - plain.daily[-1].turnover * plain.daily[-2].nav * 10.0 / 10_000) < 1.0
+

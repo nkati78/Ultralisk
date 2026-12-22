@@ -1,4 +1,4 @@
-# Windows notification when the Schwab sign-in (a refresh token valid 7 days, can't be extended) is about to expire.
+# Pop-up window when the Schwab sign-in (a refresh token valid 7 days, can't be extended) is about to expire.
 #   powershell -ExecutionPolicy Bypass -File scripts\schwab_reminder.ps1             # check now: notify if 2 days or less left
 #   powershell -ExecutionPolicy Bypass -File scripts\schwab_reminder.ps1 -Register   # task "Ultralisk Schwab Reminder":
 #       at logon and daily at 07:30 local, only while you are logged on (a logged-off task can't show a notification); no admin
@@ -40,12 +40,7 @@ if ($issued) {
 $python = Join-Path $repo ".venv\Scripts\python.exe"
 $body = "Sign in again: `"$python`" -m ultralisk.execution.schwab login"
 
-# A toast through WinRT, shown under Windows PowerShell's own app id (no registration needed).
-[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
-$text = $xml.GetElementsByTagName("text")
-$text.Item(0).AppendChild($xml.CreateTextNode($title)) | Out-Null
-$text.Item(1).AppendChild($xml.CreateTextNode($body)) | Out-Null
-$appId = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+# A pop-up window, not a toast: this account has Windows notifications turned off, which drops toasts silently.
+# Popup flags: 0x40000 keeps it on top of other windows, 48 the warning icon; 0 = wait until closed.
 Write-Output $title
+(New-Object -ComObject WScript.Shell).Popup($body, 0, $title, 0x40000 + 48) | Out-Null

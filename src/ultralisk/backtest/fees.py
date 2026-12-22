@@ -6,7 +6,9 @@ from dataclasses import dataclass, field
 from datetime import date
 
 # TradeStation's US stock/ETF clearing fee (2026-12-22, from its pricing page): $ per share by the tier's
-# monthly share volume. A month's tier is set by the shares traded the month before; the first month is tier 1.
+# monthly share volume. Passing a threshold upgrades the tier for the rest of that month and all of the next
+# ("if you trade 1,000,002 shares by August 10, you will be upgraded to Tier 3 for the remainder of August and
+# September"); a month's rate is the better of last month's total's tier and this month's so far. Tier 1 to start.
 TRADESTATION_TIERS: tuple[tuple[float, float], ...] = (
     (0, 0.003),
     (100_000, 0.002),
@@ -20,23 +22,24 @@ TQQQ_REFERENCE_PRICE = 54.2799
 
 @dataclass
 class TieredShareFee:
-    """Per-share fee whose rate falls with last calendar month's share volume."""
+    """Per-share fee whose rate falls with this or last calendar month's share volume."""
 
     tiers: tuple[tuple[float, float], ...] = TRADESTATION_TIERS  # (shares a month from, $ a share), ascending
     reference_price: float = TQQQ_REFERENCE_PRICE
     _month: tuple[int, int] | None = field(default=None, repr=False)
     _shares: float = field(default=0.0, repr=False)
-    _rate: float = field(default=-1.0, repr=False)
+    _floor: float = field(default=-1.0, repr=False)  # the rate last month's total earned
 
-    def rate(self, shares_last_month: float) -> float:
-        return [r for start, r in self.tiers if shares_last_month > start or start == 0][-1]
+    def rate(self, shares: float) -> float:
+        return [r for start, r in self.tiers if shares > start or start == 0][-1]
 
     def charge(self, day: date, notional: float) -> float:
         """Dollars charged for a fill of `notional` on `day`; counts its shares toward the month."""
         month = (day.year, day.month)
         if month != self._month:
-            self._rate = self.tiers[0][1] if self._month is None else self.rate(self._shares)
+            self._floor = self.tiers[0][1] if self._month is None else self.rate(self._shares)
             self._month, self._shares = month, 0.0
         shares = abs(notional) / self.reference_price
+        rate = min(self._floor, self.rate(self._shares))  # the fill that crosses a threshold still pays the old rate
         self._shares += shares
-        return shares * self._rate
+        return shares * rate

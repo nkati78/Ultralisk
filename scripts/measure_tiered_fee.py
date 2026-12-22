@@ -4,9 +4,10 @@
 
 Declared 2026-12-22 before running, at the user's request. Trial 83 charged TradeStation's clearing fee at its
 first tier, $0.003 a share, on every fill. The fee is tiered by monthly share volume (TradeStation's pricing page,
-2026-12-22): $0.003 a share up to 100,000 shares a month, $0.002 to 1,000,000, $0.001 to 10,000,000, $0 above, a
-month's rate set by the shares traded the month before (`backtest/fees.py` `TieredShareFee`; from now on the
-default fee of `python -m ultralisk.backtest run` for noise strategies). As the account grows it trades more shares
+2026-12-22): $0.003 a share up to 100,000 shares a month, $0.002 to 1,000,000, $0.001 to 10,000,000, $0 above; passing a
+threshold upgrades the rate for the rest of that month and all of the next (`backtest/fees.py` `TieredShareFee`;
+from now on the default fee of `python -m ultralisk.backtest run` for noise strategies). Revised before any result
+was seen: the first version priced a month on last month's total only. As the account grows it trades more shares
 and pays less a share. This runs `ultralisk_strat` unchanged three ways, 2016-04-01..2026-12-22, $10k, half-spread
 costs: no fee, the flat first-tier fee (trial 83's 0.5527 bps a trade) and the tiered fee.
 
@@ -78,7 +79,8 @@ def run() -> None:
         extra = f"  turnover {out[k]['turnover']:.2f}x  fills {out[k]['fills']}" if k != "SPY" else ""
         print(line(k, out[k]) + extra)
 
-    # Shares traded a month in the tiered run (traded value / reference price) and the rate paid that month.
+    # Shares traded a month in the tiered run (traded value / reference price) and the rate it started the month at
+    # (last month's tier); upgrades within the month aren't shown here.
     tiered = runs[NAME]
     navs = [CASH] + tiered["nav"][:-1]
     monthly: dict[tuple[int, int], float] = defaultdict(float)
@@ -87,7 +89,7 @@ def run() -> None:
     fee = TieredShareFee()
     months = sorted(monthly)
     rates = {m: (fee.tiers[0][1] if i == 0 else fee.rate(monthly[months[i - 1]])) for i, m in enumerate(months)}
-    print("\nRate paid by year ($ a share, months at each rate) and shares traded a month (median)")
+    print("\nRate at the start of each month by year ($ a share, months at each rate) and shares traded a month (median)")
     for y in sorted({m[0] for m in months}):
         ms = [m for m in months if m[0] == y]
         counts = {r: sum(rates[m] == r for m in ms) for _, r in fee.tiers}

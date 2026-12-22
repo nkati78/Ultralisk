@@ -449,12 +449,13 @@ def test_backtest_fee_bps_is_charged_on_every_fill() -> None:
     assert abs(charged - plain.daily[-1].turnover * plain.daily[-2].nav * 10.0 / 10_000) < 1.0
 
 
-def test_tiered_fee_rate_follows_last_months_shares() -> None:
+def test_tiered_fee_upgrades_within_the_month_and_keeps_it_next_month() -> None:
     fee = TieredShareFee(reference_price=10.0)
     assert fee.charge(date(2026, 1, 5), 1_000_000.0) == 100_000 * 0.003  # first month: tier 1
-    assert fee.charge(date(2026, 1, 6), 10.0) == 0.003  # 100,001 shares this month: still tier 1 in January
-    assert fee.charge(date(2026, 2, 2), 10.0) == 0.002  # February priced on January's 100,001
-    assert fee.charge(date(2026, 3, 2), -10.0) == 0.003  # February traded 1 share
+    assert fee.charge(date(2026, 1, 6), 10.0) == 0.003  # exactly 100,000 so far: still tier 1
+    assert fee.charge(date(2026, 1, 7), 10.0) == 0.002  # past 100,000: tier 2 for the rest of January
+    assert fee.charge(date(2026, 2, 2), 10.0) == 0.002  # and February
+    assert fee.charge(date(2026, 3, 2), -10.0) == 0.003  # February traded 1 share: back to tier 1 in March
     assert fee.rate(10_000_001) == 0.0
 
 

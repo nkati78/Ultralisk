@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from ultralisk.backtest.fees import TieredShareFee
 from ultralisk.backtest.runner import run_noise_backtest
 from ultralisk.data.alpaca import EASTERN
 from ultralisk.execution.alpaca import AccountSummary, OrderRecord
@@ -446,6 +447,24 @@ def test_backtest_fee_bps_is_charged_on_every_fill() -> None:
     charged = plain.daily[-1].nav - fee.daily[-1].nav
     assert charged > 0
     assert abs(charged - plain.daily[-1].turnover * plain.daily[-2].nav * 10.0 / 10_000) < 1.0
+
+
+def test_tiered_fee_rate_follows_last_months_shares() -> None:
+    fee = TieredShareFee(reference_price=10.0)
+    assert fee.charge(date(2026, 1, 5), 1_000_000.0) == 100_000 * 0.003  # first month: tier 1
+    assert fee.charge(date(2026, 1, 6), 10.0) == 0.003  # 100,001 shares this month: still tier 1 in January
+    assert fee.charge(date(2026, 2, 2), 10.0) == 0.002  # February priced on January's 100,001
+    assert fee.charge(date(2026, 3, 2), -10.0) == 0.003  # February traded 1 share
+    assert fee.rate(10_000_001) == 0.0
+
+
+def test_backtest_charges_a_tiered_fee() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
+    plain = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0)
+    tiered = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, fee=TieredShareFee(reference_price=100.0))
+    flat = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, fee_bps=0.3)
+    assert abs(tiered.daily[-1].nav - flat.daily[-1].nav) < 1e-6  # $0.003 a share at $100 = 0.3 bps
+    assert tiered.daily[-1].nav < plain.daily[-1].nav
 
 
 

@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import date, time, timedelta
 from statistics import mean, stdev
 
+from ultralisk.backtest.fees import TieredShareFee
 from ultralisk.data.base import BacktestDataProvider, MinuteDataProvider
 from ultralisk.data.extended import ExtendedHours
 from ultralisk.pipeline import noise
@@ -111,6 +112,7 @@ def run_noise_backtest(
     entry_scale: Callable[[float, int], float] | None = None,  # (open / previous close - 1, side) -> multiplier on a day position's size (trial 68)
     band_scale: float = 1.0,  # multiplier on the noise per minute, so on the bands' distance from their anchors (trials 71-73)
     fee_bps: float = 0.0,  # broker fee per trade in bps of notional, on top of the spread cost, the pre-market sale included (trial 83)
+    fee: TieredShareFee | None = None,  # per-share fee tiered by monthly volume (TradeStation's clearing fee), every fill
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
@@ -155,6 +157,8 @@ def run_noise_backtest(
         def trade(quantity: float, price: float) -> None:
             nonlocal cash, shares, traded, n_fills
             cash -= quantity * price + abs(quantity) * price * (cost + fee_bps) / 10_000
+            if fee:
+                cash -= fee.charge(day, quantity * price)
             shares += quantity
             traded += abs(quantity) * price
             n_fills += 1
@@ -164,6 +168,8 @@ def run_noise_backtest(
         if shares > 0 and strategy.overnight_exit and premarket_sale and (sale := premarket_sale(strategy.traded, day, strategy.overnight_exit)):
             price, sale_cost = sale  # the overnight hold, sold before the open
             cash += shares * price * (1 - (sale_cost + fee_bps) / 10_000)
+            if fee:
+                cash -= fee.charge(day, shares * price)
             traded += shares * price
             n_fills += 1
             shares = 0.0

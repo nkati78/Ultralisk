@@ -447,3 +447,14 @@ def test_backtest_fee_bps_is_charged_on_every_fill() -> None:
     assert charged > 0
     assert abs(charged - plain.daily[-1].turnover * plain.daily[-2].nav * 10.0 / 10_000) < 1.0
 
+
+
+def test_live_day_with_a_record_tag_journals_to_its_own_file(tmp_path: Path) -> None:
+    clock = Clock(_at(8, 45))
+    provider = FakeNoiseProvider(_trend(100.0, 103.0, 20), clock)
+    broker = FakeShortBroker(provider)
+
+    run_noise_day(provider, broker, NOISE_QQQ, now=clock.now, sleep_until=clock.sleep_until, dry_run=True, data_dir=tmp_path, record_tag="schwab")
+
+    decisions = tmp_path / "runs" / "stocks" / "decisions"
+    assert [p.name for p in decisions.iterdir()] == [f"{DAY}.schwab.jsonl"] and broker.orders == []

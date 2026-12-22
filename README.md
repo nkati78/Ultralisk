@@ -187,6 +187,7 @@ python -m ultralisk.live --dry-run     # one day: decide and log orders, send no
 python -m ultralisk.live               # one day: trade (paper unless ALPACA_PAPER_TRADE=false)
 python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: ultralisk_strat)
 python -m ultralisk.live --broker tradestation   # orders at TradeStation instead (see below)
+python -m ultralisk.live --broker schwab --dry-run   # Schwab's data and account, no orders (see below)
 
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          # run every weekday (admin PowerShell)
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  # stop scheduling
@@ -234,6 +235,25 @@ powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Strategy 
 
 On Alpaca there is no pre-market bid on the free data plan, so the same strategy sells at the open.
 
+## Schwab (possible replacement for TradeStation; dry runs only so far)
+
+`--broker schwab` does what `--broker tradestation` does through Schwab's Trader API (orders, positions, real-time
+prices, 1-minute bars, the pre-market bid; calendar from rules), without TradeStation's $0.003-a-share clearing
+fee. Schwab has no simulated account, so every order is real: run it with `--dry-run` beside the live broker
+first. Its log and journal go to `<date>.schwab.log` / `<date>.schwab.jsonl`, so both runs can share a day. Whole
+shares; the pre-market sale is a limit order in the SEAMLESS session. Set up once (developer app "Trader API -
+Individual", callback `https://127.0.0.1:8182`), then sign in every week:
+
+```
+# user env vars: SCHWAB_APP_KEY, SCHWAB_APP_SECRET (your app's key and secret)
+python -m ultralisk.execution.schwab login   # browser sign-in, paste back the address; stores SCHWAB_REFRESH_TOKEN, SCHWAB_REFRESH_ISSUED
+# optional: SCHWAB_ACCOUNT_NUMBER (default: your only margin account)
+powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Strategy ultralisk_strat -Broker schwab -DryRun -StartEt 06:45
+```
+
+The sign-in lasts 7 days and can't be extended: the run logs a warning when it expires before the next session's
+close, and doesn't trade if it expires before today's.
+
 ## Layout
 
 ```
@@ -245,7 +265,7 @@ src/ultralisk/
   data/        Data provider protocols, Alpaca live and history providers, index membership, ETF holdings, data folder layout (paths.py), local store, test dummy
                (plus the legacy event-engine feed)
   core/        Event types (used by the intraday session) and the legacy event engine
-  execution/   Alpaca and TradeStation broker adapters (plus the legacy broker interface)
+  execution/   Alpaca, TradeStation and Schwab broker adapters (plus the legacy broker interface)
   live.py      The unattended live trading day
 ```
 

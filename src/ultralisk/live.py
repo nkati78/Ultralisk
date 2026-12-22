@@ -6,6 +6,8 @@
     python -m ultralisk.live --broker tradestation  # orders at TradeStation (simulated unless TRADESTATION_SIM=false);
                                                     # a noise strategy's live prices and bars come from TradeStation too,
                                                     # the calendar from rules: nothing from Alpaca
+    python -m ultralisk.live --broker schwab --dry-run  # the same with Schwab (no simulated account: every order is real);
+                                                        # the journal and log go to <day>.schwab.* so it can run beside another broker
 
 A noise-momentum strategy (pipeline/noise.py, e.g. noise_qqq) runs its own day: pre-market noise
 bands from the previous sessions' 1-minute bars, a check every 30 minutes from 10:00, market
@@ -41,7 +43,9 @@ from ultralisk.data.calendar import NyseCalendar
 from ultralisk.data.paths import DATA_DIR, DataPaths
 from ultralisk.data.store import LocalStore
 from ultralisk.execution.alpaca import AccountSummary, AlpacaBroker, OrderRecord
-from ultralisk.data.tradestation import TradeStationDataProvider
+from ultralisk.data.schwab import SchwabDataProvider
+from ultralisk.data.tradestation import Calendar, TradeStationDataProvider
+from ultralisk.execution.schwab import SchwabBroker, SchwabCredentials, SchwabHttp
 from ultralisk.execution.tradestation import TradeStationBroker, TradeStationCredentials, TradeStationHttp
 from ultralisk.pipeline import noise
 from ultralisk.pipeline.intraday import decide_orders
@@ -165,6 +169,7 @@ def run_noise_day(
     dry_run: bool = False,
     data_dir: Path = DATA_DIR,  # the data root (data/paths.py)
     pause: Callable[[float], None] = time.sleep,
+    record_tag: str = "",  # the journal goes to <day>.<tag>.jsonl (a second broker's run beside the live one)
 ) -> None:
     """One day of noise-boundary momentum on `strategy.symbol`, with the backtest's rule
     (`run_noise_backtest`). Decides on the latest IEX trade and the IEX VWAP so far; the day's open
@@ -179,7 +184,7 @@ def run_noise_day(
         log.info("market closed on %s; nothing to do", today)
         return
     market_open, market_close = hours
-    journal = DataPaths(data_dir).runs("stocks") / "decisions" / f"{today.isoformat()}.jsonl"
+    journal = DataPaths(data_dir).runs("stocks") / "decisions" / f"{today.isoformat()}{'.' + record_tag if record_tag else ''}.jsonl"
     sym = strategy.symbol
 
     days = provider.trading_days(today - timedelta(days=strategy.history_days * 2 + 14), today - timedelta(days=1))[-strategy.history_days:]
@@ -470,18 +475,37 @@ def _keep_awake() -> None:
         ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required)
 
 
+def schwab_signed_in(creds: SchwabCredentials, calendar: Calendar, now: datetime) -> bool:
+    """False (logged as an error: nothing is traded) if the weekly sign-in runs out before today's close; a
+    warning if it runs out before the next session's close, so there's a day to sign in again."""
+    expires = creds.refresh_expires
+    if expires is None:
+        log.warning("Schwab sign-in time not recorded; run python -m ultralisk.execution.schwab login")
+        return True
+    sessions = [h for d in calendar.trading_days(now.date(), now.date() + timedelta(days=10)) if (h := calendar.market_hours(d))]
+    closes = [close for _, close in sessions if close > now]
+    if closes and expires < closes[0] + timedelta(minutes=5):
+        log.error("Schwab sign-in expires %s, before today's close: not trading. Run python -m ultralisk.execution.schwab login",
+                  expires.astimezone(EASTERN))
+        return False
+    if len(closes) > 1 and expires < closes[1] + timedelta(minutes=5):
+        log.warning("Schwab sign-in expires %s, before the next session's close: run python -m ultralisk.execution.schwab login today",
+                    expires.astimezone(EASTERN))
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run one live trading day on Alpaca.")
     parser.add_argument("--dry-run", action="store_true", help="decide and log orders without sending them")
     parser.add_argument("--strategy", choices=sorted(strategies.STRATEGIES), default=strategies.LIVE_STRATEGY)
-    parser.add_argument("--broker", choices=["alpaca", "tradestation"], default="alpaca",
-                        help="where orders go; tradestation also supplies a noise strategy's live prices and bars, with the NYSE calendar from rules (no Alpaca)")
+    parser.add_argument("--broker", choices=["alpaca", "tradestation", "schwab"], default="alpaca",
+                        help="where orders go; tradestation and schwab also supply a noise strategy's live prices and bars, with the NYSE calendar from rules (no Alpaca)")
     args = parser.parse_args(argv)
 
     log_dir = DataPaths().runs("stocks") / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     handlers: list[logging.Handler] = [
-        logging.FileHandler(log_dir / f"{datetime.now(EASTERN).date().isoformat()}.log", encoding="utf-8"),
+        logging.FileHandler(log_dir / f"{datetime.now(EASTERN).date().isoformat()}{'.schwab' if args.broker == 'schwab' else ''}.log", encoding="utf-8"),
     ]
     if sys.stderr is not None:  # None under pythonw.exe (the scheduled task runs without a console)
         handlers.append(logging.StreamHandler())
@@ -489,6 +513,8 @@ def main(argv: list[str] | None = None) -> int:
     _keep_awake()
     if args.broker == "tradestation":
         paper = TradeStationCredentials.from_env().sim
+    elif args.broker == "schwab":
+        paper = False  # Schwab has no simulated account
     else:
         paper = AlpacaCredentials.from_env().paper
     log.info("starting: %s %s account, %s, strategy %s", args.broker, "paper" if paper else "LIVE MONEY",
@@ -501,11 +527,18 @@ def main(argv: list[str] | None = None) -> int:
             http = TradeStationHttp(creds)
             broker = TradeStationBroker(http, creds.account_id)
             noise_data: NoiseLiveProvider = TradeStationDataProvider(http, NyseCalendar())
+        elif args.broker == "schwab":
+            schwab = SchwabCredentials.from_env()
+            if not schwab_signed_in(schwab, NyseCalendar(), datetime.now(EASTERN)):
+                return 1
+            schwab_http = SchwabHttp(schwab)
+            broker = SchwabBroker(schwab_http, schwab.account_number)
+            noise_data = SchwabDataProvider(schwab_http, NyseCalendar())
         else:
             broker = AlpacaBroker.from_env()
             noise_data = AlpacaDataProvider.from_env()
         if isinstance(strategy, noise.NoiseMomentum):
-            run_noise_day(noise_data, broker, strategy, dry_run=args.dry_run)
+            run_noise_day(noise_data, broker, strategy, dry_run=args.dry_run, record_tag="schwab" if args.broker == "schwab" else "")
         else:
             run_trading_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
     except Exception:

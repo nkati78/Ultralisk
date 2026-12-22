@@ -3,6 +3,9 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove    # uninstall
 #   ... schedule_windows.ps1 -Strategy ultralisk_strat -Broker tradestation -StartEt 06:45
 #       # a strategy other than LIVE_STRATEGY, orders at TradeStation, started early for a 07:00 pre-market sale
+#   ... schedule_windows.ps1 -Strategy ultralisk_strat -Broker schwab -DryRun -StartEt 06:45
+#       # -Broker schwab registers a separate task "Ultralisk Schwab" (so it runs beside the TradeStation one);
+#       # -DryRun decides and logs without sending orders
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Options noise_qqq_0dte   # the options side:
 #       a separate task "Ultralisk Options" running python -m ultralisk.options.live --strategy NAME (-Remove works with it too)
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Data   # weekly backtest data top-up:
@@ -14,14 +17,15 @@
 # needs an administrator PowerShell. -Interactive registers the old way instead (only while logged
 # on, no admin needed): a reboot overnight then skips the day until you log on.
 
-param([switch]$Remove, [string]$Options = "", [switch]$Data, [switch]$Interactive, [string]$Strategy = "", [string]$Broker = "", [string]$StartEt = "")
+param([switch]$Remove, [string]$Options = "", [switch]$Data, [switch]$Interactive, [string]$Strategy = "", [string]$Broker = "", [string]$StartEt = "", [switch]$DryRun)
 $ErrorActionPreference = "Stop"
 
-$taskName = if ($Data) { "Ultralisk Data" } elseif ($Options) { "Ultralisk Options" } else { "Ultralisk" }
+$taskName = if ($Data) { "Ultralisk Data" } elseif ($Options) { "Ultralisk Options" } elseif ($Broker -eq "schwab") { "Ultralisk Schwab" } else { "Ultralisk" }
 $module = if ($Data) { "scripts\update_market_data.py" } elseif ($Options) { "-m ultralisk.options.live --strategy $Options" } else { "-m ultralisk.live" }
 if (-not $StartEt) { $StartEt = if ($Data) { "09:00" } else { "08:45" } }
 if (-not $Options -and -not $Data -and $Strategy) { $module += " --strategy $Strategy" }
 if (-not $Options -and -not $Data -and $Broker) { $module += " --broker $Broker" }
+if (-not $Options -and -not $Data -and $DryRun) { $module += " --dry-run" }
 if ($Remove) {
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
     Write-Output "Removed scheduled task '$taskName'."

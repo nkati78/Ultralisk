@@ -38,9 +38,13 @@ if ($issued) {
     $title = "Schwab sign-in time not recorded"
 }
 $python = Join-Path $repo ".venv\Scripts\python.exe"
-$body = "Sign in again: `"$python`" -m ultralisk.execution.schwab login"
+$body = "Sign in now? Yes opens a PowerShell window running the Schwab login."
 
 # A pop-up window, not a toast: this account has Windows notifications turned off, which drops toasts silently.
-# Popup flags: 0x40000 keeps it on top of other windows, 48 the warning icon; 0 = wait until closed.
+# Popup flags: 0x40000 keeps it on top of other windows, 48 the warning icon, 4 Yes/No buttons (Yes returns 6);
+# timeout 0 = wait until answered.
 Write-Output $title
-(New-Object -ComObject WScript.Shell).Popup($body, 0, $title, 0x40000 + 48) | Out-Null
+if ((New-Object -ComObject WScript.Shell).Popup($body, 0, $title, 0x40000 + 48 + 4) -eq 6) {
+    Start-Process powershell.exe -WorkingDirectory $repo `
+        -ArgumentList "-NoExit", "-NoProfile", "-Command", "& `"$python`" -m ultralisk.execution.schwab login"
+}

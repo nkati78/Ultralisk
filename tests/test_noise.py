@@ -493,3 +493,9 @@ def test_backtest_whole_share_longs() -> None:
     whole = run_noise_backtest(provider, NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY, cost_bps=0.0, fractional=False)
     frac = run_noise_backtest(provider, NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY, cost_bps=0.0)
     assert whole.daily[-1].nav != frac.daily[-1].nav
+
+
+def test_backtest_entry_filter_can_refuse_every_entry() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
+    none = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, entry_ok=lambda d, k, side: False)
+    assert none.daily[-1].fills == 0

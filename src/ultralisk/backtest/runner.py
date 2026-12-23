@@ -114,7 +114,8 @@ def run_noise_backtest(
     fee_bps: float = 0.0,  # broker fee per trade in bps of notional, on top of the spread cost, the pre-market sale included (trial 83)
     fee: TieredShareFee | None = None,  # per-share fee tiered by monthly volume (TradeStation's clearing fee), every fill
     fill_delay: int = 0,  # extra minutes between a check's decision and its fill (trials 90-92); the close trade is unchanged
-    fractional: bool = True,  # False: longs in whole shares too, as TradeStation trades (trial 95)
+    fractional: bool = True,  # False: longs in whole shares too, as TradeStation trades (trial 93)
+    entry_ok: Callable[[date, int, int], bool] | None = None,  # (day, check minute, new side) -> enter? False = stay flat (trials 96-97)
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
@@ -195,6 +196,8 @@ def run_noise_backtest(
                 new = side if held == side else noise.decide(0, price, upper, lower, vwap, mode == "long_short")
             else:
                 new = noise.decide(side, price, upper, lower, vwap, mode == "long_short")
+            if new and new != side and entry_ok and not entry_ok(day, k, new):
+                new = 0  # entry refused: a held position still exits (or a reversal goes flat)
             if new != side:
                 scale = entry_scale(session.open / levels.prev_close - 1, new) if entry_scale and new else 1.0
                 target = noise.target_shares(new, levels.size * scale, cash + shares * fill, fill, fractional)

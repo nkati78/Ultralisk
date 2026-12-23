@@ -18,8 +18,17 @@ def _order(order_id: int, symbol: str, instruction: str, quantity: int, fills: l
         "orderId": order_id, "status": status, "enteredTime": entered, "quantity": quantity, "cancelable": cancelable,
         "filledQuantity": sum(q for q, _ in fills),
         "orderLegCollection": [{"instruction": instruction, "quantity": quantity, "instrument": {"symbol": symbol, "assetType": asset}}],
-        "orderActivityCollection": [{"executionLegs": [{"quantity": q, "price": p, "time": entered} for q, p in fills]}] if fills else [],
+        "orderActivityCollection": [{"activityType": "EXECUTION", "executionType": "FILL",
+                                     "executionLegs": [{"quantity": q, "price": p, "time": entered} for q, p in fills]}] if fills else [],
     }
+
+
+def _cancelled(order_id: int, quantity: int) -> dict[str, Any]:
+    """A cancelled order as the real API returned it (2026-12-23): the cancel is an EXECUTION activity priced 0."""
+    o = _order(order_id, "TQQQ", "BUY_TO_COVER", quantity, [], "CANCELED")
+    o["orderActivityCollection"] = [{"activityType": "EXECUTION", "executionType": "CANCELED", "quantity": quantity,
+                                     "executionLegs": [{"quantity": quantity, "price": 0.0, "time": "2026-12-22T11:59:59+0000"}]}]
+    return o
 
 
 class FakeHttp:
@@ -121,13 +130,16 @@ def test_cancels_open_stock_orders_only_and_maps_fills() -> None:
         _order(1, "TQQQ", "SELL", 184, [(100, 52.12), (84, 52.10)], "FILLED"),
         _order(2, "TQQQ", "BUY", 10, [], "WORKING", entered="2026-12-22T15:00:00+0000", cancelable=True),
         _order(3, "QQQ  261218C00600000", "BUY_TO_OPEN", 1, [], "WORKING", cancelable=True, asset="OPTION"),
+        _cancelled(4, 1),
     ])
     broker = _broker(http)
     broker.cancel_all()
     assert [p for m, p, _ in http.calls if m == "DELETE"] == [f"/trader/v1/accounts/{MARGIN_HASH}/orders/2"]
     records = broker.order_history(datetime(2026, 12, 22, 11, 0, tzinfo=timezone.utc))
-    assert [(r.id, r.side, r.filled_quantity, r.status) for r in records] == [("1", "sell", 184.0, "FILLED"), ("2", "buy", 0.0, "WORKING")]
-    assert records[0].fill_price == pytest.approx((100 * 52.12 + 84 * 52.10) / 184) and records[1].fill_price is None
+    assert [(r.id, r.side, r.filled_quantity, r.status) for r in records] == [
+        ("1", "sell", 184.0, "FILLED"), ("4", "buy", 0.0, "CANCELED"), ("2", "buy", 0.0, "WORKING")]
+    assert records[0].fill_price == pytest.approx((100 * 52.12 + 84 * 52.10) / 184) and records[2].fill_price is None
+    assert records[1].fill_price is None and records[1].filled_at is None
     assert records[0].filled_at == "2026-12-22T11:59:59+00:00"
 
 

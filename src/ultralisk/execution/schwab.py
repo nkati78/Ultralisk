@@ -238,7 +238,9 @@ def _time(stamp: str) -> datetime:
 
 def _record(o: dict[str, Any]) -> OrderRecord:
     leg = o["orderLegCollection"][0]
-    executions = [x for a in o.get("orderActivityCollection", []) for x in a.get("executionLegs", [])]
+    # A cancel is also reported as an EXECUTION activity (executionType CANCELED, legs priced 0): count fills only.
+    executions = [x for a in o.get("orderActivityCollection", []) if a.get("executionType", "FILL") == "FILL"
+                  for x in a.get("executionLegs", [])]
     filled = sum(float(x["quantity"]) for x in executions) or float(o.get("filledQuantity") or 0)
     price = sum(float(x["quantity"]) * float(x["price"]) for x in executions) / filled if executions and filled else None
     last = max((x["time"] for x in executions), default=None, key=lambda t: _time(t))

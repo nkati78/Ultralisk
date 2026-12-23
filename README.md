@@ -81,6 +81,16 @@ python scripts/download_extended_hours.py --symbol TQQQ --start 2016-04-01 --end
 python -m ultralisk.backtest run --start 2016-04-01 --end 2025-12-31 --strategy ultralisk_strat   # sells the hold at 07:00: needs the extended-hours data
 ```
 
+How a noise-strategy backtest runs (`run_noise_backtest`, sharing `pipeline/noise.py` with the live run): each
+trading day the bands are rebuilt from the previous 14 sessions of QQQ 1-minute bars (noise per minute = average
+|close / open - 1| at that minute; size = min(1, 2% / 14-day daily vol)); at each check (10:00 ... 15:30) the
+decision uses the close of the minute before, against max(open, previous close) x (1 + noise) and
+min(open, previous close) x (1 - noise); orders fill at the traded fund's first trade in the next minute, sized
+from equity then, paying half its 20-day average quoted spread (no impact, no broker fee unless `--fee`); the
+session's last minute sets the overnight hold, sold at the first pre-market trade from 07:00 (or the open); NAV is
+marked at the last 1-minute close and daily returns compound. `scripts/compare_live_backtest.py` replays live days
+against the journal.
+
 After the first download, `scripts/update_market_data.py` keeps it current: the ETFs (QQQ, TQQQ, SPY and the
 others), QQQ and TQQQ extended hours, and VIX/VXN (with `FRED_API_KEY`) up to the last completed session. Index
 members' data stops at the date of the index change list. To run it every Saturday at 09:00 ET (admin PowerShell):

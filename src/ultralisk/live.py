@@ -221,8 +221,12 @@ def run_noise_day(
     sleep_until(market_close)
     if not dry_run:
         broker.cancel_all()
-        fills = [f for f in reconcile_fills(broker.order_history(market_open), journal) if f["symbol"] == strategy.traded]
-        LocalStore(DataPaths(data_dir).runs("stocks")).save("fills", today, fills)
+        # From midnight, so the pre-market sale's order is in the record too.
+        orders = broker.order_history(datetime.combine(today, datetime.min.time(), EASTERN))
+        fills = [f for f in reconcile_fills(orders, journal) if f["symbol"] == strategy.traded]
+        fills_path = DataPaths(data_dir).runs("stocks") / "fills" / f"{today.isoformat()}{'.' + record_tag if record_tag else ''}.json"
+        fills_path.parent.mkdir(parents=True, exist_ok=True)
+        fills_path.write_text(json.dumps(fills, sort_keys=True), encoding="utf-8")  # a tagged run keeps its own file
         slippage = [f["slippage_bps"] for f in fills if f["slippage_bps"] is not None]
         log.info("fills: %d of %d orders filled, mean slippage %s bps", sum(1 for f in fills if f["filled_quantity"] > 0), len(fills),
                  f"{sum(slippage) / len(slippage):.2f}" if slippage else "n/a")

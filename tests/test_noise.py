@@ -312,6 +312,7 @@ class FakeShortBroker:
         pass
 
     def order_history(self, after: datetime) -> list[OrderRecord]:
+        self.history_after = after
         return []
 
 
@@ -478,6 +479,18 @@ def test_live_day_with_a_record_tag_journals_to_its_own_file(tmp_path: Path) -> 
 
     decisions = tmp_path / "runs" / "stocks" / "decisions"
     assert [p.name for p in decisions.iterdir()] == [f"{DAY}.schwab.jsonl"] and broker.orders == []
+
+
+def test_a_tagged_live_day_keeps_its_own_fills_from_before_the_pre_market_sale(tmp_path: Path) -> None:
+    clock = Clock(_at(8, 45))
+    provider = FakeNoiseProvider(_trend(100.0, 103.0, 20), clock)
+    broker = FakeShortBroker(provider)
+
+    run_noise_day(provider, broker, NOISE_QQQ, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path, record_tag="schwab")
+
+    fills = tmp_path / "runs" / "stocks" / "fills"
+    assert [p.name for p in fills.iterdir()] == [f"{DAY}.schwab.json"]  # beside, not over, the main broker's
+    assert broker.history_after == _at(0, 0)
 
 
 def test_backtest_fill_delay_fills_later() -> None:

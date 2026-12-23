@@ -478,3 +478,18 @@ def test_live_day_with_a_record_tag_journals_to_its_own_file(tmp_path: Path) -> 
 
     decisions = tmp_path / "runs" / "stocks" / "decisions"
     assert [p.name for p in decisions.iterdir()] == [f"{DAY}.schwab.jsonl"] and broker.orders == []
+
+
+def test_backtest_fill_delay_fills_later() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 390))
+    now = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0)
+    late = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, fill_delay=5)
+    assert late.daily[-1].fills == now.daily[-1].fills
+    assert late.daily[-1].nav < now.daily[-1].nav  # a rising day: later long entries pay more
+
+
+def test_backtest_whole_share_longs() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
+    whole = run_noise_backtest(provider, NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY, cost_bps=0.0, fractional=False)
+    frac = run_noise_backtest(provider, NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY, cost_bps=0.0)
+    assert whole.daily[-1].nav != frac.daily[-1].nav

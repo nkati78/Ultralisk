@@ -113,6 +113,8 @@ def run_noise_backtest(
     band_scale: float = 1.0,  # multiplier on the noise per minute, so on the bands' distance from their anchors (trials 71-73)
     fee_bps: float = 0.0,  # broker fee per trade in bps of notional, on top of the spread cost, the pre-market sale included (trial 83)
     fee: TieredShareFee | None = None,  # per-share fee tiered by monthly volume (TradeStation's clearing fee), every fill
+    fill_delay: int = 0,  # extra minutes between a check's decision and its fill (trials 90-92); the close trade is unchanged
+    fractional: bool = True,  # False: longs in whole shares too, as TradeStation trades (trial 95)
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
@@ -179,7 +181,8 @@ def run_noise_backtest(
         mode = day_mode(day) if day_mode else ("long_short" if strategy.long_short else "long_only")
         schedule = checks(len(rows)) if checks else noise.check_minutes(len(rows), strategy.check_minutes)
         for k in schedule if mode != "flat" else []:
-            price, fill = session.closes[k], fills[k + 1]
+            price = session.closes[k]
+            fill = fills[k + 1 + fill_delay] if k + 1 + fill_delay < len(fills) else None
             if fill is None:
                 break
             upper, lower = noise.bands(levels, session.open, k)
@@ -194,14 +197,14 @@ def run_noise_backtest(
                 new = noise.decide(side, price, upper, lower, vwap, mode == "long_short")
             if new != side:
                 scale = entry_scale(session.open / levels.prev_close - 1, new) if entry_scale and new else 1.0
-                target = noise.target_shares(new, levels.size * scale, cash + shares * fill, fill)
+                target = noise.target_shares(new, levels.size * scale, cash + shares * fill, fill, fractional)
                 if target != shares:
                     trade(target - shares, fill)
         last = fills[-1] or tsession.close
         size = strategy.overnight * (overnight_scale(day) if overnight_scale else 1.0)
         if close_scale:
             size *= close_scale((shares > 0) - (shares < 0))
-        overnight = noise.target_shares(1, size, cash + shares * last, last)
+        overnight = noise.target_shares(1, size, cash + shares * last, last, fractional)
         if overnight != shares:
             trade(overnight - shares, last)
         close_nav = cash + shares * tsession.close

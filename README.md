@@ -75,7 +75,7 @@ python -m ultralisk.backtest download --start 2016-04-01 --end 2026-12-01 --work
 python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01 --workers 4   # optional: 1-minute bars for research (~4 GB: index members, SPY, QQQ and 15 more liquid ETFs), kept separately in market/stocks/bars1
 python -m ultralisk.backtest run --start 2021-12-01 --end 2024-12-31 --strategy rebound --interval 60 --cash 10000
 python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
-python -m ultralisk.backtest run ... --fee none     # without TradeStation's tiered clearing fee (charged by default)
+python -m ultralisk.backtest run ... --fee tradestation   # with TradeStation's tiered clearing fee (default: none)
 python -m ultralisk.backtest run --start 2016-04-01 --end 2024-12-31 --strategy ultralisk_3x   # needs the 1-minute bars
 python scripts/download_extended_hours.py --symbol TQQQ --start 2016-04-01 --end 2026-12-15   # 04:00-20:00 bars and pre-market spreads
 python -m ultralisk.backtest run --start 2016-04-01 --end 2025-12-31 --strategy ultralisk_strat   # sells the hold at 07:00: needs the extended-hours data

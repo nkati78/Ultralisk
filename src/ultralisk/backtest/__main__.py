@@ -28,8 +28,8 @@ def main() -> None:
     parser.add_argument("--interval", type=int, default=DECISION_INTERVAL_MINUTES, help="minutes between decisions (a multiple of 5)")
     parser.add_argument("--cash", type=float, default=10_000.0)
     parser.add_argument("--cost-bps", type=float, default=None, help="flat cost per trade instead of half-spreads (0 = gross)")
-    parser.add_argument("--fee", choices=["tradestation", "none"], default="tradestation",
-                        help="noise strategies: TradeStation's clearing fee, tiered by monthly shares (default), or none")
+    parser.add_argument("--fee", choices=["tradestation", "none"], default="none",
+                        help="noise strategies: TradeStation's clearing fee, tiered by monthly shares, or none (default)")
     parser.add_argument("--workers", type=int, default=4, help="parallel downloads")
     args = parser.parse_args()
 

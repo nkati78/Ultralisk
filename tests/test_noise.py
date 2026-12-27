@@ -521,3 +521,24 @@ def test_backtest_entry_filter_can_refuse_every_entry() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
     none = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, entry_ok=lambda d, k, side: False)
     assert none.daily[-1].fills == 0
+
+
+def test_premarket_sale_rebased_onto_the_minute_bars(tmp_path) -> None:
+    import gzip
+    import json
+
+    from ultralisk.data.extended import ExtendedHours
+
+    folder = tmp_path / "market" / "stocks" / "extended"
+    folder.mkdir(parents=True)
+    day = date(2026, 12, 18)
+    # this file is dividend-adjusted 0.4% lower than the minute bars: 09:30 open 99.6 vs 100.0
+    bars = [["2026-12-18T12:00:00+00:00", 99.0, 99.0, 99.0, 99.0, 10], ["2026-12-18T14:30:00+00:00", 99.6, 99.6, 99.6, 99.6, 10]]
+    with gzip.open(folder / "TQQQ_2026.json.gz", "wt") as f:
+        json.dump(bars, f)
+    (folder / "TQQQ_spreads.json").write_text(json.dumps({"2026-12-18": {"07:00": 2.0}}))
+    extended = ExtendedHours(tmp_path)
+    assert extended.sale("TQQQ", day, time(7)) == (99.0, 1.0)
+    price, cost = extended.sale_rebased("TQQQ", day, time(7), 100.0)
+    assert price == pytest.approx(99.0 * 100.0 / 99.6) and cost == 1.0
+    assert extended.sale_rebased("TQQQ", day, time(7), None) == (99.0, 1.0)

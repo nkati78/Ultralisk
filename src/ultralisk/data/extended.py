@@ -55,3 +55,14 @@ class ExtendedHours:
         """(price, cost in bps) of a sale at the first trade from `at` until the open, or None if none."""
         price, cost = self.first_trade(symbol, day, at), self.half_spread_bps(symbol, day, at)
         return (price, cost) if price is not None and cost is not None else None
+
+    def sale_rebased(self, symbol: str, day: date, at: time, regular_open: float | None) -> tuple[float, float] | None:
+        """`sale`, with the price scaled by `regular_open` (the day's 09:30 open in the caller's minute bars) over this
+        file's 09:30 open. Both are dividend-adjusted as of their own download, so a dividend between the two downloads
+        (TQQQ 2026-12-23: this year's file re-fetched by the weekly refresh, older minute bars not) would otherwise
+        put every sale ~0.4% off the buy it closes. Unscaled if either open is missing."""
+        sale = self.sale(symbol, day, at)
+        basis = self.first_trade(symbol, day, OPEN, time(9, 31))
+        if sale is None or not basis or not regular_open:
+            return sale
+        return sale[0] * regular_open / basis, sale[1]

@@ -103,7 +103,7 @@ def run_noise_backtest(
     benchmark: str | None = None,
     margin_rate: float = 0.0,  # yearly interest on cash borrowed overnight, charged per calendar day / 360
     overnight_scale: Callable[[date], float] | None = None,  # day -> multiplier on `overnight` for that night's hold
-    premarket_sale: Callable[[str, date, time], tuple[float, float] | None] | None = None,  # (price, cost bps); default ExtendedHours().sale
+    premarket_sale: Callable[[str, date, time], tuple[float, float] | None] | None = None,  # (price, cost bps); default ExtendedHours().sale_rebased on the day's open
     day_mode: Callable[[date], str] | None = None,  # day -> "long_short", "long_only" or "flat" (no day trades); default from the strategy
     checks: Callable[[int], list[int]] | None = None,  # session minutes -> check minutes; default noise.check_minutes
     vwap_exit: bool = True,  # False: exit on the band alone (trials 57-61)
@@ -131,8 +131,9 @@ def run_noise_backtest(
     strictly through it; else it goes to market at the first trade N minutes after the check, paying the half-spread.
     With `strategy.trade_symbol`, decisions use `strategy.symbol`'s prices but the orders, fills,
     sizing, costs and marks are in the traded fund."""
+    extended = None
     if strategy.overnight_exit and premarket_sale is None:
-        premarket_sale = ExtendedHours().sale
+        extended = ExtendedHours()
     nav = cash = initial_cash
     shares = 0.0
     daily: list[DailyRecord] = []
@@ -174,7 +175,13 @@ def run_noise_backtest(
 
         if cash < 0 and daily:  # interest on last night's borrowing, weekends included
             cash += cash * margin_rate * (day - daily[-1].day).days / 360
-        if shares > 0 and strategy.overnight_exit and premarket_sale and (sale := premarket_sale(strategy.traded, day, strategy.overnight_exit)):
+        sale = None
+        if shares > 0 and strategy.overnight_exit:
+            if extended:  # the default sale, on the same price basis as the minute bars
+                sale = extended.sale_rebased(strategy.traded, day, strategy.overnight_exit, trows[0][0] if trows[0] else None)
+            elif premarket_sale:
+                sale = premarket_sale(strategy.traded, day, strategy.overnight_exit)
+        if sale:
             price, sale_cost = sale  # the overnight hold, sold before the open
             cash += shares * price * (1 - (sale_cost + fee_bps) / 10_000)
             if fee:

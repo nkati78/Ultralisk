@@ -48,7 +48,7 @@ def main() -> None:
 
     warmup = provider.trading_days(date(days[0].year - 1, 1, 1), days[0])[:-1]
     history = [s for d in warmup[-strategy.history_days:] if (s := noise.Session.from_rows(provider.minute_rows(strategy.symbol, d) or []))]
-    sale = ExtendedHours().sale
+    extended = ExtendedHours()
     previous_equity, side = None, 0
     totals = {"live": 1.0, "engine": 1.0}
     for day in days:
@@ -64,7 +64,7 @@ def main() -> None:
             orders = [f"{o['quantity']:+.0f} @ {fills[o['order_id']]['fill_price'] if o.get('order_id') in fills else o.get('price')}"
                       for o in line.get("orders", [])]
             if line.get("premarket_sale"):
-                engine_sale = sale(strategy.traded, day, strategy.overnight_exit)
+                engine_sale = extended.sale_rebased(strategy.traded, day, strategy.overnight_exit, trows[0][0] if trows and trows[0] else None)
                 print(f"  07:00 sale  live bid {line.get('bid')}, {', '.join(orders) or 'no order'} | engine "
                       + (f"first pre-market trade {engine_sale[0]} (cost {engine_sale[1]:.2f} bps)" if engine_sale else "no pre-market trade"))
             elif "upper" in line:

@@ -131,4 +131,4 @@ When a task is complete and `pytest` passes, commit and push to `main` (`git pus
 
 ## Claude model
 
-Use **Claude Opus 5.5** (`claude-opus-5-5`) for work in this repo, and as the default model for any Claude API integration added to the project (e.g. via the `anthropic` Python SDK). Use the exact ID — no date suffix. Don't switch to another model unless explicitly asked.
+Use **Claude Opus 5.6** (`claude-opus-5-6`) for work in this repo, and as the default model for any Claude API integration added to the project (e.g. via the `anthropic` Python SDK). Use the exact ID — no date suffix. Don't switch to another model unless explicitly asked.

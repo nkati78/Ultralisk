@@ -116,6 +116,7 @@ def run_noise_backtest(
     fill_delay: int = 0,  # extra minutes between a check's decision and its fill (trials 90-92); the close trade is unchanged
     fractional: bool = True,  # False: longs in whole shares too, as TradeStation trades (trial 93)
     entry_ok: Callable[[date, int, int], bool] | None = None,  # (day, check minute, new side) -> enter? False = stay flat (trials 96-97)
+    limit_window: int = 0,  # minutes a check's order rests as a limit at the traded fund's last price before going to market (trials 101-103)
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
@@ -124,6 +125,10 @@ def run_noise_backtest(
     `strategy.overnight`, that last trade instead leaves `overnight` x equity long (fractional shares),
     sold at the next session's first trade (with `strategy.overnight_exit`, at the first pre-market trade from
     that time, at half that time's sampled spread, else at the open); NAV is marked at each session's last 1-minute close.
+    With `limit_window` N, a check's order is a limit at the traded fund's last trade of the decision minute: it fills
+    at the next minute's open, paying the half-spread, if that open is at or better than the limit (marketable);
+    else at the limit, with no spread cost, in the first of the next N minutes whose low (buy) or high (sell) goes
+    strictly through it; else it goes to market at the first trade N minutes after the check, paying the half-spread.
     With `strategy.trade_symbol`, decisions use `strategy.symbol`'s prices but the orders, fills,
     sizing, costs and marks are in the traded fund."""
     if strategy.overnight_exit and premarket_sale is None:
@@ -132,6 +137,7 @@ def run_noise_backtest(
     shares = 0.0
     daily: list[DailyRecord] = []
     history: list[noise.Session] = []
+    limit_counts = {"marketable": 0, "rested": 0, "to_market": 0}
     warmup = provider.trading_days(start - timedelta(days=strategy.history_days * 2 + 14), start - timedelta(days=1))
     for day in warmup[-strategy.history_days:] + provider.trading_days(start, end):
         rows = provider.minute_rows(strategy.symbol, day)
@@ -157,9 +163,9 @@ def run_noise_backtest(
 
         traded, n_fills = 0.0, 0
 
-        def trade(quantity: float, price: float) -> None:
+        def trade(quantity: float, price: float, spread: float | None = None) -> None:
             nonlocal cash, shares, traded, n_fills
-            cash -= quantity * price + abs(quantity) * price * (cost + fee_bps) / 10_000
+            cash -= quantity * price + abs(quantity) * price * ((cost if spread is None else spread) + fee_bps) / 10_000
             if fee:
                 cash -= fee.charge(day, quantity * price)
             shares += quantity
@@ -201,7 +207,21 @@ def run_noise_backtest(
             if new != side:
                 scale = entry_scale(session.open / levels.prev_close - 1, new) if entry_scale and new else 1.0
                 target = noise.target_shares(new, levels.size * scale, cash + shares * fill, fill, fractional)
-                if target != shares:
+                if target != shares and limit_window:
+                    quantity, limit = target - shares, tsession.closes[k]
+                    buy = quantity > 0
+                    first = trows[k + 1]
+                    if first and (first[0] <= limit if buy else first[0] >= limit):
+                        trade(quantity, first[0])  # marketable on arrival
+                        limit_counts["marketable"] += 1
+                    elif next((j for j in range(k + 1, min(k + 1 + limit_window, len(trows)))
+                               if trows[j] and (trows[j][2] < limit if buy else trows[j][1] > limit)), None) is not None:
+                        trade(quantity, limit, spread=0.0)  # rested and traded through
+                        limit_counts["rested"] += 1
+                    elif k + 1 + limit_window < len(fills) and (late := fills[k + 1 + limit_window]) is not None:
+                        trade(quantity, late)  # unfilled: to market
+                        limit_counts["to_market"] += 1
+                elif target != shares:
                     trade(target - shares, fill)
         last = fills[-1] or tsession.close
         size = strategy.overnight * (overnight_scale(day) if overnight_scale else 1.0)
@@ -218,7 +238,10 @@ def run_noise_backtest(
         ))
         nav = close_nav
         history.append(session)
-    return BacktestResult(daily=daily, summary=summarize(daily, initial_cash))
+    summary = summarize(daily, initial_cash)
+    if limit_window:
+        summary |= {f"limit_{k}": float(v) for k, v in limit_counts.items()}
+    return BacktestResult(daily=daily, summary=summary)
 
 
 def _daily_return(closes: list[float]) -> float:

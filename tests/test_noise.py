@@ -501,6 +501,15 @@ def test_backtest_fill_delay_fills_later() -> None:
     assert late.daily[-1].nav < now.daily[-1].nav  # a rising day: later long entries pay more
 
 
+def test_backtest_limit_orders_count_every_order() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 390))
+    market = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0)
+    limit = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, limit_window=2)
+    s = limit.summary
+    assert s["limit_marketable"] + s["limit_rested"] + s["limit_to_market"] > 0
+    assert "limit_rested" not in market.summary
+
+
 def test_backtest_whole_share_longs() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
     whole = run_noise_backtest(provider, NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY, cost_bps=0.0, fractional=False)

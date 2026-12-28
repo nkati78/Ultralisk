@@ -49,7 +49,8 @@ if ($issued) {
     $title = "Schwab sign-in time not recorded"
 }
 $python = Join-Path $repo ".venv\Scripts\python.exe"
-$body = "Sign in now? Yes opens a PowerShell window running the Schwab login."
+$body = "Sign in now? Yes opens a PowerShell window and the browser.`n`nAfter you approve, the browser ends on an error page (127.0.0.1): that is expected. " +
+    "Copy that page's full address straight away, paste it into the PowerShell window (it may be behind the browser) and press Enter. It is done when the window says 'Signed in'."
 
 # A pop-up window, not a toast: this account has Windows notifications turned off, which drops toasts silently.
 # Popup flags: 0x40000 keeps it on top of other windows, 48 the warning icon, 4 Yes/No buttons (Yes returns 6);

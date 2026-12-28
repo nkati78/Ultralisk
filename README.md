@@ -265,9 +265,12 @@ Individual", callback `https://127.0.0.1:8182`), then sign in every week:
 # user env vars: SCHWAB_APP_KEY, SCHWAB_APP_SECRET (your app's key and secret)
 python -m ultralisk.execution.schwab login   # browser sign-in, paste back the address; stores SCHWAB_REFRESH_TOKEN, SCHWAB_REFRESH_ISSUED
 # optional: SCHWAB_ACCOUNT_NUMBER (default: your only margin account)
-powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Strategy ultralisk_strat -Broker schwab -DryRun -StartEt 06:45
+powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Strategy ultralisk_strat -Broker schwab -StartEt 06:45 -MaxHoldShares 1
 powershell -ExecutionPolicy Bypass -File scripts\schwab_reminder.ps1 -Register   # no admin needed
 ```
+
+That trades real money (Schwab has no simulated account); add `-DryRun` to log decisions without orders.
+`-MaxHoldShares 1` keeps at most 1 share overnight while day trades keep their size.
 
 The sign-in lasts 7 days and can't be extended: the run logs a warning when it expires before the next session's
 close, and doesn't trade if it expires before today's. `schwab_reminder.ps1 -Register` adds the task "Ultralisk

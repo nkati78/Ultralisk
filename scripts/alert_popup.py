@@ -6,7 +6,7 @@
 
 A live run can't open a window itself (its task runs without a desktop), so it writes errors to
 <data dir>/runs/alerts.log and this task, which has one, shows them. The same error is shown once a day. It
-also asks Windows whether the "Ultralisk" task is running during a trading day, which catches a run that was killed or
+also asks Windows whether the "Ultralisk Schwab" task is running during a trading day, which catches a run that was killed or
 never started and so couldn't write anything. A window, not a toast: toasts are switched off on this account."""
 
 import argparse
@@ -21,7 +21,7 @@ from ultralisk.data.alpaca import EASTERN
 from ultralisk.data.calendar import NyseCalendar
 from ultralisk.data.paths import DataPaths
 
-TASK, LIVE_TASK = "Ultralisk Alerts", "Ultralisk"
+TASK, LIVE_TASK = "Ultralisk Alerts", "Ultralisk Schwab"
 RUN_FROM = (6, 55)  # ET: the live run starts at 06:45
 SHOWN_AT_ONCE = 8
 NO_WINDOW = 0x08000000

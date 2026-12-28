@@ -174,6 +174,18 @@ def test_max_shares_caps_day_trades_and_the_hold(tmp_path: Path) -> None:
     assert short.broker.orders == [("QQQ", -1), ("QQQ", 1), ("QQQ", 1)] and short.held == 1  # short 1, cover, hold 1
 
 
+def test_max_hold_shares_caps_the_hold_and_not_day_trades(tmp_path: Path) -> None:
+    for name, minutes in (("flat", _quiet()), ("short", _trend(100.0, 97.0, 20)), ("long", _trend(100.0, 103.0, 20))):
+        day = Day(minutes)
+        lines = day.run(tmp_path / name, max_hold_shares=1)
+        assert day.held == 1
+        day_trades = [abs(o["quantity"]) for line in lines if "upper" in line for o in line["orders"]]
+        assert (not day_trades) if name == "flat" else day_trades[0] > 50
+    day = Day(_quiet(), held=1.0)  # the next morning: the one share is sold before the open
+    day.run(tmp_path / "next", max_hold_shares=1)
+    assert [(o.side, o.quantity) for o in day.history][-1] == ("buy", 1.0)
+
+
 def test_the_day_is_started_again_after_an_error_until_the_close() -> None:
     clock = Clock(_at(11, 0))
     outcomes: list[Exception | int] = [RuntimeError("down"), RuntimeError("down"), 0]

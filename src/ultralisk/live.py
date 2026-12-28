@@ -181,6 +181,7 @@ def run_noise_day(
     pause: Callable[[float], None] = time.sleep,
     record_tag: str = "",  # the journal goes to <day>.<tag>.jsonl (a second broker's run beside the live one)
     max_shares: int | None = None,  # never hold more than this many shares, long or short (a small real test)
+    max_hold_shares: int | None = None,  # the same for the overnight hold only; day trades keep their size
 ) -> None:
     """One day of noise-boundary momentum on `strategy.symbol`, with the backtest's rule
     (`run_noise_backtest`). Decides on the latest IEX trade and the IEX VWAP so far; the day's open
@@ -256,7 +257,8 @@ def run_noise_day(
     if not record_tag and _no_hold(DataPaths(data_dir).no_hold, today):
         log.info("no overnight hold today (%s): going flat at the close", DataPaths(data_dir).no_hold.name)
         strategy = replace(strategy, overnight=0.0)
-    _noise_close(provider, broker, strategy, dry_run, now, market_close, journal, pause, max_shares)
+    hold_cap = min((n for n in (max_shares, max_hold_shares) if n is not None), default=None)
+    _noise_close(provider, broker, strategy, dry_run, now, market_close, journal, pause, hold_cap)
     sleep_until(market_close)
     if not dry_run:
         _attempt("fills record", save_fills, pause)
@@ -621,7 +623,8 @@ def _trade(args: argparse.Namespace, tag: str) -> int:
     else:
         paper = AlpacaCredentials.from_env().paper
     log.info("starting: %s %s account, %s%s, strategy %s", args.broker, "paper" if paper else "LIVE MONEY",
-             "dry run" if args.dry_run else "trading", f" at most {args.max_shares} share(s)" if args.max_shares else "", args.strategy)
+             "dry run" if args.dry_run else "trading", (f" at most {args.max_shares} share(s)" if args.max_shares else "")
+             + (f", at most {args.max_hold_shares} share(s) overnight" if args.max_hold_shares is not None else ""), args.strategy)
     strategy = strategies.STRATEGIES[args.strategy]
     broker: Broker
     noise_data: NoiseLiveProvider
@@ -641,7 +644,8 @@ def _trade(args: argparse.Namespace, tag: str) -> int:
         broker = AlpacaBroker.from_env()
         noise_data = AlpacaDataProvider.from_env()
     if isinstance(strategy, noise.NoiseMomentum):
-        run_noise_day(noise_data, broker, strategy, dry_run=args.dry_run, record_tag=tag, max_shares=args.max_shares)
+        run_noise_day(noise_data, broker, strategy, dry_run=args.dry_run, record_tag=tag, max_shares=args.max_shares,
+                      max_hold_shares=args.max_hold_shares)
     else:
         run_trading_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
     return 0
@@ -677,6 +681,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--broker", choices=["alpaca", "tradestation", "schwab"], default="alpaca",
                         help="where orders go; tradestation and schwab also supply a noise strategy's live prices and bars, with the NYSE calendar from rules (no Alpaca)")
     parser.add_argument("--max-shares", type=int, help="noise strategies: never hold more than this many shares (a small real test)")
+    parser.add_argument("--max-hold-shares", type=int, help="noise strategies: never hold more than this many shares overnight; day trades keep their size")
     parser.add_argument("--tag", help="records go to <day>.<tag>.* (default: schwab for --broker schwab, else none)")
     args = parser.parse_args(argv)
     if args.max_shares is not None and (args.max_shares < 1 or not isinstance(strategies.STRATEGIES[args.strategy], noise.NoiseMomentum)):

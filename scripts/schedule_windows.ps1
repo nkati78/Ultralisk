@@ -5,7 +5,7 @@
 #       # a strategy other than LIVE_STRATEGY, orders at TradeStation, started early for a 07:00 pre-market sale
 #   ... schedule_windows.ps1 -Strategy ultralisk_strat -Broker schwab -DryRun -StartEt 06:45
 #       # -Broker schwab registers a separate task "Ultralisk Schwab" (so it runs beside the TradeStation one);
-#       # -DryRun decides and logs without sending orders
+#       # -DryRun decides and logs without sending orders; -MaxHoldShares 1 keeps at most 1 share overnight
 # While a trading day should be running, Windows also tries to start it every 5 minutes: ignored if it is running,
 # so it only matters after the process was killed. (Errors are handled inside the program; the scheduler's own
 # restart setting does not restart a program that exits with an error.)
@@ -20,7 +20,7 @@
 # needs an administrator PowerShell. -Interactive registers the old way instead (only while logged
 # on, no admin needed): a reboot overnight then skips the day until you log on.
 
-param([switch]$Remove, [string]$Options = "", [switch]$Data, [switch]$Interactive, [string]$Strategy = "", [string]$Broker = "", [string]$StartEt = "", [switch]$DryRun)
+param([switch]$Remove, [string]$Options = "", [switch]$Data, [switch]$Interactive, [string]$Strategy = "", [string]$Broker = "", [string]$StartEt = "", [switch]$DryRun, [int]$MaxHoldShares = -1)
 $ErrorActionPreference = "Stop"
 
 $taskName = if ($Data) { "Ultralisk Data" } elseif ($Options) { "Ultralisk Options" } elseif ($Broker -eq "schwab") { "Ultralisk Schwab" } else { "Ultralisk" }
@@ -29,6 +29,7 @@ if (-not $StartEt) { $StartEt = if ($Data) { "09:00" } else { "08:45" } }
 if (-not $Options -and -not $Data -and $Strategy) { $module += " --strategy $Strategy" }
 if (-not $Options -and -not $Data -and $Broker) { $module += " --broker $Broker" }
 if (-not $Options -and -not $Data -and $DryRun) { $module += " --dry-run" }
+if (-not $Options -and -not $Data -and $MaxHoldShares -ge 0) { $module += " --max-hold-shares $MaxHoldShares" }
 if ($Remove) {
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
     Write-Output "Removed scheduled task '$taskName'."

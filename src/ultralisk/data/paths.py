@@ -10,7 +10,7 @@
         holdings  live_spreads
       runs/                             what live (paper) trading did, per side
         stocks/  logs  decisions  fills
-                 no_hold.txt            dates (YYYY-MM-DD) on which the main live run skips the overnight buy, set by hand
+                 no_hold.txt            dates (YYYY-MM-DD), or `always`, on which the main live run skips the overnight buy, set by hand
         options/ logs  decisions  fills
         alerts.log                      errors from the live runs, shown on screen by scripts/alert_popup.py
       research/                         output of study scripts

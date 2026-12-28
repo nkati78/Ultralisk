@@ -157,6 +157,10 @@ def test_no_hold_day_ends_flat_for_the_main_run_only(tmp_path: Path) -> None:
     tagged = Day(_quiet())
     tagged.run(tmp_path, record_tag="schwab1", max_shares=1)
     assert tagged.held == 1
+    path.write_text("2020-01-01\nalways\n")
+    always = Day(_quiet())
+    always.run(tmp_path)
+    assert always.held == 0
     path.write_text("2020-01-01\n")
     other = Day(_quiet())
     other.run(tmp_path)

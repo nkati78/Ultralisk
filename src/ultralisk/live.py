@@ -444,8 +444,8 @@ def _noise_close(
 
 
 def _no_hold(path: Path, today: date) -> bool:
-    """Whether the user has switched off the overnight hold for `today`: its date is a line in `path`."""
-    return path.exists() and today.isoformat() in path.read_text(encoding="utf-8").split()
+    """Whether the user has switched off the overnight hold for `today`: its date, or `always`, is a line in `path`."""
+    return path.exists() and not {today.isoformat(), "always"}.isdisjoint(path.read_text(encoding="utf-8").split())
 
 
 def _capped(shares: float, max_shares: int | None) -> float:

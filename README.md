@@ -207,7 +207,7 @@ python scripts/alert_popup.py --register   # show errors from the live run in a 
 ```
 
 The scheduled task starts at 08:45 ET each weekday; Ultralisk Engine exits on holidays and stops at the close
-(including 13:00 early closes); `ultralisk_strat` sells last night's TQQQ at 07:00 pre-market (at 09:30 on Alpaca, or if the 07:00 sale doesn't fill), checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close (not on dates listed in `runs/stocks/no_hold.txt`, one a line, when it goes flat instead). Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
+(including 13:00 early closes); `ultralisk_strat` sells last night's TQQQ at 07:00 pre-market (at 09:30 on Alpaca, or if the 07:00 sale doesn't fill), checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close (not on dates listed in `runs/stocks/no_hold.txt`, one a line, or ever if it says `always`, when it goes flat instead). Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
 (prices, scores, targets, orders) is appended to `runs/stocks/decisions/<date>.jsonl`, and after the close the
 day's orders and fills are read back from Alpaca into `runs/stocks/fills/<date>.json`, with slippage in bps
 against the price seen when deciding. If something fails, noise strategies (`ultralisk_strat` and

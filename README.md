@@ -271,8 +271,9 @@ powershell -ExecutionPolicy Bypass -File scripts\schwab_reminder.ps1 -Register  
 
 The sign-in lasts 7 days and can't be extended: the run logs a warning when it expires before the next session's
 close, and doesn't trade if it expires before today's. `schwab_reminder.ps1 -Register` adds the task "Ultralisk
-Schwab Reminder" (at logon and daily at 07:30 local, only while you're logged on): a pop-up window asking
-"Sign in now?" once 2 days or less are left; Yes opens a PowerShell window running the login.
+Schwab Reminder" (at logon and daily at 16:45 ET, only while you're logged on): a pop-up window asking
+"Sign in now?" when the sign-in runs out before the next weekday's close; Yes opens a PowerShell window running the
+login. It never shows while a run may be using the sign-in (weekdays 06:30-16:40 ET) and closes itself at 06:30 ET.
 
 ## Layout
 

@@ -1,6 +1,6 @@
 """Alpaca for live options trading: option positions and orders, and live option chains and prices.
 
-Credentials: ALPACA_OPTIONS_API_KEY / ALPACA_OPTIONS_SECRET_KEY / ALPACA_OPTIONS_PAPER_TRADE if set
+Credentials: ALPACA_OPTIONS_API_KEY / ALPACA_OPTIONS_SECRET_KEY if set
 (a separate paper account keeps options P&L apart from stocks), else the ALPACA_* keys. In a shared
 account the two sides never touch each other's positions or open orders. The paper account needs
 options level 2 (buy calls and puts) or 3 (spreads); Alpaca's default paper account has level 3.
@@ -32,7 +32,7 @@ class AlpacaOptionsBroker:
         from alpaca.trading.client import TradingClient
 
         c = AlpacaCredentials.from_env(CREDENTIALS_PREFIX)
-        return cls(TradingClient(c.api_key, c.secret_key, paper=c.paper))
+        return cls(TradingClient(c.api_key, c.secret_key, paper=True))  # real money trades at Schwab only
 
     def account(self) -> AccountSummary:
         return self._stocks.account()
@@ -86,7 +86,7 @@ class AlpacaOptionsData:
         from alpaca.trading.client import TradingClient
 
         c = AlpacaCredentials.from_env(CREDENTIALS_PREFIX)
-        return cls(TradingClient(c.api_key, c.secret_key, paper=c.paper), OptionHistoricalDataClient(c.api_key, c.secret_key))
+        return cls(TradingClient(c.api_key, c.secret_key, paper=True), OptionHistoricalDataClient(c.api_key, c.secret_key))
 
     def chain(self, underlying: str, today: date, price: float, max_dte: int, band: float) -> dict[date, dict[str, list[float]]]:
         """Active contracts expiring within `max_dte` calendar days, strikes within `band` of `price`

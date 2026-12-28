@@ -1,5 +1,4 @@
-﻿"""Alpaca as the broker: account state, positions, and market orders. Paper trading unless
-ALPACA_PAPER_TRADE=false.
+﻿"""Alpaca as the broker: account state, positions, and market orders. Paper trading only.
 """
 
 from dataclasses import dataclass
@@ -46,7 +45,7 @@ class AlpacaBroker:
         from alpaca.trading.client import TradingClient
 
         creds = AlpacaCredentials.from_env()
-        return cls(TradingClient(creds.api_key, creds.secret_key, paper=creds.paper))
+        return cls(TradingClient(creds.api_key, creds.secret_key, paper=True))  # real money trades at Schwab only
 
     def account(self) -> AccountSummary:
         a = self._client.get_account()

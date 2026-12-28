@@ -6,13 +6,20 @@ library is upgraded."""
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Protocol
 
 from ultralisk.data.alpaca import EASTERN
 
 
+class Calendar(Protocol):
+    def market_hours(self, day: date) -> tuple[datetime, datetime] | None: ...
+
+    def trading_days(self, start: date, end: date) -> list[date]: ...
+
+
 class NyseCalendar:
     def __init__(self) -> None:
-        import exchange_calendars  # optional dependency (the `tradestation` extra)
+        import exchange_calendars  # optional dependency (the `schwab` extra)
 
         self._cal = exchange_calendars.get_calendar("XNYS")
 

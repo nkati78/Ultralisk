@@ -59,7 +59,7 @@ the noise-boundary rule (`pipeline/noise.py`), the Alpaca credentials and calend
   gcd) for spreads, `cancel_all` (option orders only, including multi-leg parents, which carry no asset
   class), `order_history` (option orders only)). `AlpacaOptionsData`: live `chain(underlying, today, price,
   max_dte, band)` from active contracts, `prices(symbols)` = indicative-feed quote midpoints (OPRA needs a
-  subscription). Credentials `ALPACA_OPTIONS_API_KEY` / `_SECRET_KEY` / `_PAPER_TRADE` if set (a separate
+  subscription). Credentials `ALPACA_OPTIONS_API_KEY` / `_SECRET_KEY` if set (a separate
   paper account), else `ALPACA_*`. The stock `AlpacaBroker` ignores option positions and orders, and the
   options broker ignores stock ones, so both sides can share an account.
 - `live.py` — `run_options_day(stocks, options, broker, strategy, now, sleep_until, dry_run, data_dir)` +

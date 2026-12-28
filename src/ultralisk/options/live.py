@@ -24,11 +24,11 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
-from ultralisk.data.alpaca import EASTERN, AlpacaCredentials, AlpacaDataProvider
+from ultralisk.data.alpaca import EASTERN, AlpacaDataProvider
 from ultralisk.data.paths import DATA_DIR, DataPaths
 from ultralisk.data.store import LocalStore
 from ultralisk.execution.alpaca import AccountSummary, OrderRecord
-from ultralisk.options.alpaca import CREDENTIALS_PREFIX, AlpacaOptionsBroker, AlpacaOptionsData
+from ultralisk.options.alpaca import AlpacaOptionsBroker, AlpacaOptionsData
 from ultralisk.options.contracts import EXPIRY_EXIT_MINUTES, parse
 from ultralisk.options.data import BAND, MAX_DTE
 from ultralisk.options.strategies import STRATEGIES
@@ -201,9 +201,8 @@ def main(argv: list[str] | None = None) -> int:
     if sys.stderr is not None:
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
-    creds = AlpacaCredentials.from_env(CREDENTIALS_PREFIX)
     broker = AlpacaOptionsBroker.from_env()
-    log.info("starting: %s account (options level %d), %s, strategy %s", "paper" if creds.paper else "LIVE MONEY",
+    log.info("starting: paper account (options level %d), %s, strategy %s",
              broker.options_level(), "dry run" if args.dry_run else "trading", args.strategy)
     try:
         run_options_day(AlpacaDataProvider.from_env(), AlpacaOptionsData.from_env(), broker, STRATEGIES[args.strategy], dry_run=args.dry_run)

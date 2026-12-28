@@ -146,27 +146,6 @@ def test_a_start_after_the_close_sends_nothing(tmp_path: Path) -> None:
     assert day.run(tmp_path) == [] and day.broker.orders == []
 
 
-def test_no_hold_day_ends_flat_for_the_main_run_only(tmp_path: Path) -> None:
-    path = tmp_path / "runs" / "stocks" / "no_hold.txt"
-    path.parent.mkdir(parents=True)
-    path.write_text(f"{DAY}\n")
-    for minutes in (_quiet(), _trend(100.0, 97.0, 20), _trend(100.0, 103.0, 20)):  # flat, short and long into the close
-        day = Day(minutes)
-        day.run(tmp_path)
-        assert day.held == 0
-    tagged = Day(_quiet())
-    tagged.run(tmp_path, record_tag="schwab1", max_shares=1)
-    assert tagged.held == 1
-    path.write_text("2020-01-01\nalways\n")
-    always = Day(_quiet())
-    always.run(tmp_path)
-    assert always.held == 0
-    path.write_text("2020-01-01\n")
-    other = Day(_quiet())
-    other.run(tmp_path)
-    assert other.held > 1
-
-
 def test_max_shares_caps_day_trades_and_the_hold(tmp_path: Path) -> None:
     short = Day(_trend(100.0, 97.0, 20), held=1.0)
     short.run(tmp_path, max_shares=1)
@@ -247,8 +226,8 @@ def test_alert_lines_name_the_run_and_the_error() -> None:
         raise RuntimeError("503\nservice unavailable")
     except RuntimeError:
         record = logging.LogRecord("x", logging.ERROR, "", 0, "%s failed", ("11:00 check",), sys.exc_info())
-    line = live._AlertFormatter("tradestation").format(record)
-    assert line.endswith("[tradestation] 11:00 check failed: 503 service unavailable")
+    line = live._AlertFormatter("schwab").format(record)
+    assert line.endswith("[schwab] 11:00 check failed: 503 service unavailable")
 
 
 def test_alert_popup_shows_each_error_once_a_day() -> None:

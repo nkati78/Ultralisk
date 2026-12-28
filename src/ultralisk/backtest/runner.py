@@ -105,8 +105,8 @@ def run_noise_backtest(
     margin_rate: float = 0.0,  # yearly interest on cash borrowed overnight, charged per calendar day / 360
     premarket_sale: Callable[[str, date, time], tuple[float, float] | None] | None = None,  # (price, cost bps); default ExtendedHours().sale_rebased on the day's open
     fee_bps: float = 0.0,  # broker fee per trade in bps of notional, on top of the spread cost, the pre-market sale included (trial 83)
-    fee: TieredShareFee | None = None,  # per-share fee tiered by monthly volume (TradeStation's clearing fee), every fill
-    fractional: bool = True,  # False: longs in whole shares too, as TradeStation and Schwab trade (trial 93)
+    fee: TieredShareFee | None = None,  # per-share fee tiered by monthly volume (a broker's clearing fee), every fill (trial 89)
+    fractional: bool = True,  # False: longs in whole shares too, as Schwab trades (trial 93)
     study: StudyHooks = StudyHooks(),  # one-change research variants (backtest/study.py)
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the

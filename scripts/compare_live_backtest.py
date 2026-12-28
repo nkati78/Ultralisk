@@ -1,12 +1,13 @@
 """Live trading next to the backtest engine over the same days (a check, not a trial: nothing is chosen from it).
 
-    python scripts/compare_live_backtest.py [--start 2026-12-21] [--end YYYY-MM-DD]
+    python scripts/compare_live_backtest.py [--start 2026-12-29] [--end YYYY-MM-DD]
 
-For each real-money day of `LIVE_STRATEGY` in `runs/stocks/decisions/<day>.jsonl` (dry runs and tagged journals such
-as `.schwab.jsonl` skipped): the engine's check-by-check bands, decision and fill from the cache (Alpaca SIP, adjusted)
+For each real-money day of `LIVE_STRATEGY` in `runs/stocks/decisions/<day>.jsonl` (dry runs and tagged journals
+skipped): the engine's check-by-check bands, decision and fill from the cache (Alpaca SIP, adjusted)
 beside the live run's (the broker's prices), the 07:00 sale and the 15:59 buy, then each day's return both ways:
 live = close equity / the previous close's (the first day from its starting equity), engine = `run_noise_backtest`
-from the first day, flat at its start like live, with the clearing fee (trial 83's 0.5527 bps a trade) charged.
+from the first day, flat at its start, its overnight hold scaled to the fraction of equity live held that night
+(`--max-hold-shares`).
 Fills come from `runs/stocks/fills/<day>.json`. Needs the cache topped up to `--end`
 (`scripts/update_market_data.py`). The engine sizes from its own equity ($10k at the start), so compare returns,
 not dollars; live longs are whole shares, the engine's fractional.
@@ -17,20 +18,27 @@ import json
 from datetime import date, datetime
 
 from ultralisk.backtest.runner import run_noise_backtest
+from ultralisk.backtest.study import StudyHooks
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.extended import ExtendedHours
 from ultralisk.data.paths import DataPaths
 from ultralisk.pipeline import noise
 from ultralisk.strategies import LIVE_STRATEGY, STRATEGIES
 
-FEE_BPS = 0.003 / 54.2799 * 10_000
-FIRST_LIVE = date(2026, 12, 21)
+FIRST_LIVE = date(2026, 12, 29)  # at Schwab; the days before, at the first broker, are archived
+START_EQUITY = 9998.60  # Schwab's, at the 2026-12-28 close
 CHECK_MINUTE = {f"{9 + (30 + k) // 60:02}:{(30 + k) % 60:02}": k for k in range(390)}  # "HH:MM" -> minutes since 09:30
 
 
 def journal(runs, day: date) -> list[dict]:
     path = runs / "decisions" / f"{day}.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def held_overnight(runs, day: date) -> float:
+    """The fraction of equity live held over `day`'s night."""
+    line = next((x for x in reversed(journal(runs, day)) if x.get("overnight_target") is not None), None)
+    return line["overnight_target"] * line["price"] / line["equity"] if line else 0.0
 
 
 def main() -> None:
@@ -43,7 +51,8 @@ def main() -> None:
     runs = DataPaths().runs("stocks")
     days = [d for d in provider.trading_days(args.start, args.end or date.today()) if journal(runs, d)]
     days = [d for d in days if not any(line.get("dry_run") for line in journal(runs, d))]
-    result = run_noise_backtest(provider, strategy, days[0], days[-1], fee_bps=FEE_BPS)
+    result = run_noise_backtest(provider, strategy, days[0], days[-1],
+                                study=StudyHooks(overnight_scale=lambda day: held_overnight(runs, day)))
     engine = {r.day: r for r in result.daily}
 
     warmup = provider.trading_days(date(days[0].year - 1, 1, 1), days[0])[:-1]
@@ -81,10 +90,10 @@ def main() -> None:
                 side = new
             elif line.get("flatten"):
                 print(f"  15:59 buy   live {', '.join(orders)} (target {line.get('overnight_target')}) | engine fill "
-                      f"{next((r[0] for r in reversed(trows) if r), None)} (fractional, 100% of its equity)")
+                      f"{next((r[0] for r in reversed(trows) if r), None)} (fractional, the same share of its equity)")
                 side = 0
             elif line.get("close"):
-                start = previous_equity if previous_equity is not None else 10_000.0  # first live day started with $10,000 cash
+                start = previous_equity if previous_equity is not None else START_EQUITY
                 live_ret = line["equity"] / start - 1
                 engine_ret = engine[day].daily_return
                 totals["live"] *= 1 + live_ret

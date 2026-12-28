@@ -1,12 +1,12 @@
 """Live market data from Schwab for the noise strategies: real-time consolidated last trades and 1-minute
-bars. Trading days and hours come from `calendar` (`NyseCalendar` live), as with TradeStation."""
+bars. Trading days and hours come from `calendar` (`NyseCalendar` live)."""
 
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
 from ultralisk.data.alpaca import EASTERN
-from ultralisk.data.tradestation import Calendar
+from ultralisk.data.calendar import Calendar
 from ultralisk.execution.schwab import Http
 
 

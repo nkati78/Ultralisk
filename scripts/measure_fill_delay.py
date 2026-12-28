@@ -16,7 +16,7 @@ delay should cost. Expected (compounded a year, plain ~71%): 1 minute 1-4 points
 5-15. A cost measurement, no pass rule.
 
 Trial 93 (`ultralisk_strat_whole_shares`, hook `fractional=False`): longs (day trades and the overnight hold) in
-whole shares, as TradeStation trades; shorts were whole shares already. Expected within 0.5 points a year of the
+whole shares, as the live broker trades; shorts were whole shares already. Expected within 0.5 points a year of the
 plain run: rounding down leaves under one share in cash. The cache's prices are split-adjusted (TQQQ ~$2-3 in
 2016 vs ~$54 today) and the book grows to millions, so the backtest understates rounding at a real $10k account
 (1 share of ~184, ~0.3% of equity), where it is still small. A check, no pass rule.

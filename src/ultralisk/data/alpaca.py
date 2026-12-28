@@ -4,7 +4,7 @@ Index membership comes from ETF holdings (see `holdings.py`), snapshotted daily 
 Alpaca has no security type or shares outstanding, so those screens are skipped.
 
 Free (Basic) data plan: full-market (SIP) history older than 15 minutes, and IEX-only live prices.
-Credentials come from ALPACA_API_KEY / ALPACA_SECRET_KEY; ALPACA_PAPER_TRADE=false switches to live.
+Credentials come from ALPACA_API_KEY / ALPACA_SECRET_KEY, a paper account's: real money trades at Schwab only.
 """
 
 import os
@@ -30,19 +30,17 @@ SPREAD_SAMPLE_WINDOW = timedelta(milliseconds=250)  # liquid names quote many ti
 class AlpacaCredentials:
     api_key: str
     secret_key: str
-    paper: bool
 
     @classmethod
     def from_env(cls, prefix: str = "ALPACA") -> "AlpacaCredentials":
         """Same variable names as Alpaca's MCP server, so one set of keys serves both. The options side
-        reads ALPACA_OPTIONS_API_KEY / ALPACA_OPTIONS_SECRET_KEY / ALPACA_OPTIONS_PAPER_TRADE when set
+        reads ALPACA_OPTIONS_API_KEY / ALPACA_OPTIONS_SECRET_KEY when set
         (a separate paper account), else falls back to these."""
         if prefix != "ALPACA" and f"{prefix}_API_KEY" not in os.environ:
             prefix = "ALPACA"
         return cls(
             api_key=os.environ[f"{prefix}_API_KEY"],
             secret_key=os.environ[f"{prefix}_SECRET_KEY"],
-            paper=os.environ.get(f"{prefix}_PAPER_TRADE", "true").lower() != "false",
         )
 
 
@@ -82,7 +80,7 @@ class AlpacaDataProvider:
 
         creds = AlpacaCredentials.from_env()
         return cls(
-            TradingClient(creds.api_key, creds.secret_key, paper=creds.paper),
+            TradingClient(creds.api_key, creds.secret_key, paper=True),
             StockHistoricalDataClient(creds.api_key, creds.secret_key),
         )
 

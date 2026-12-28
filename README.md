@@ -8,7 +8,7 @@ take `--strategy NAME`. The main ones:
 
 | Strategy | What it does | Status |
 |---|---|---|
-| `ultralisk_strat` | `ultralisk_3x` with last night's hold sold at 07:00 ET pre-market | Default; live with real money at TradeStation from 21 Dec 2026 (simulated account 18 Dec) |
+| `ultralisk_strat` | `ultralisk_3x` with last night's hold sold at 07:00 ET pre-market | Default; live with real money since 21 Dec 2026, at Schwab from 29 Dec |
 | `ultralisk_3x` | `ultralisk_1x`'s QQQ decisions and sizes, every order in TQQQ (3x QQQ) | Paper traded on Alpaca 14-17 Dec 2026 |
 | `ultralisk_1x` | Noise-boundary momentum on QQQ during the day, plus QQQ held overnight | Paper traded 8-10 Dec 2026 |
 | `ultralisk_2x_margin`, `ultralisk_2x_qld`, `ultralisk_3x_own_bands`, ... | Other leverage routes, tested and not used | Research |
@@ -55,9 +55,9 @@ Sizing assumes a ~$10k margin account: no leverage, sale proceeds reusable immed
 A different kind of day for one ETF (QQQ), long or short (`src/ultralisk/pipeline/noise.py`):
 
 1. Pre-market: from the previous 14 sessions' 1-minute bars, the average move from the open at each minute (the "noise area"); the size is min(1, 2% / the last 14 days' daily volatility) of equity.
-2. Every 30 minutes from 10:00: buy if the price is above max(open, yesterday's close) × (1 + noise), sell short if below min(...) × (1 − noise); exit a long below max(upper band, VWAP), a short above min(lower band, VWAP). Longs in fractional shares, shorts in whole shares (Alpaca doesn't short fractional shares; TradeStation has no fractions at all).
+2. Every 30 minutes from 10:00: buy if the price is above max(open, yesterday's close) × (1 + noise), sell short if below min(...) × (1 − noise); exit a long below max(upper band, VWAP), a short above min(lower band, VWAP). Longs in fractional shares, shorts in whole shares (Alpaca doesn't short fractional shares; Schwab's API has no fractions at all).
 3. One minute before the close, go flat (`noise_qqq`), or for the `ultralisk_*` strategies buy the fund worth 100% of equity (one order for the difference).
-4. Next morning, sell that overnight hold: at the 09:30 open, or for `ultralisk_strat` at 07:00 ET pre-market with a limit order (see TradeStation below).
+4. Next morning, sell that overnight hold: at the 09:30 open, or for `ultralisk_strat` at 07:00 ET pre-market with a limit order (see Schwab below).
 
 It only trades its ETF; other holdings in the account are left alone. With `trade_symbol` (`ultralisk_3x`) the bands,
 prices and VWAP still come from QQQ, but the position, sizing and every order are in the other fund (TQQQ).
@@ -75,7 +75,6 @@ python -m ultralisk.backtest download --start 2016-04-01 --end 2026-12-01 --work
 python -m ultralisk.backtest download-1m --start 2016-04-01 --end 2026-12-01 --workers 4   # optional: 1-minute bars for research (~4 GB: index members, SPY, QQQ and 15 more liquid ETFs), kept separately in market/stocks/bars1
 python -m ultralisk.backtest run --start 2021-12-01 --end 2024-12-31 --strategy rebound --interval 60 --cash 10000
 python -m ultralisk.backtest run ... --cost-bps 0   # gross of costs
-python -m ultralisk.backtest run ... --fee tradestation   # with TradeStation's tiered clearing fee (default: none)
 python -m ultralisk.backtest run --start 2016-04-01 --end 2024-12-31 --strategy ultralisk_3x   # needs the 1-minute bars
 python scripts/download_extended_hours.py --symbol TQQQ --start 2016-04-01 --end 2026-12-15   # 04:00-20:00 bars and pre-market spreads
 python -m ultralisk.backtest run --start 2016-04-01 --end 2025-12-31 --strategy ultralisk_strat   # sells the hold at 07:00: needs the extended-hours data
@@ -86,10 +85,11 @@ trading day the bands are rebuilt from the previous 14 sessions of QQQ 1-minute 
 |close / open - 1| at that minute; size = min(1, 2% / 14-day daily vol)); at each check (10:00 ... 15:30) the
 decision uses the close of the minute before, against max(open, previous close) x (1 + noise) and
 min(open, previous close) x (1 - noise); orders fill at the traded fund's first trade in the next minute, sized
-from equity then, paying half its 20-day average quoted spread (no impact, no broker fee unless `--fee`); the
+from equity then, paying half its 20-day average quoted spread (no impact, no broker fee); the
 session's last minute sets the overnight hold, sold at the first pre-market trade from 07:00 (or the open); NAV is
 marked at the last 1-minute close and daily returns compound. `scripts/compare_live_backtest.py` replays live days
-against the journal.
+against the journal, and
+`scripts/verify_live_day.py` checks one live day's prices, bands, decisions and fills against Alpaca the same afternoon.
 
 After the first download, `scripts/update_market_data.py` keeps it current: the ETFs (QQQ, TQQQ, SPY and the
 others), QQQ and TQQQ extended hours, and VIX/VXN (with `FRED_API_KEY`) up to the last completed session. Index
@@ -167,14 +167,13 @@ and puts) or 3 (spreads); Alpaca's paper account has 3. Set `ALPACA_OPTIONS_API_
 `ALPACA_OPTIONS_SECRET_KEY` to trade options in a separate paper account; otherwise both sides share one
 account and each touches only its own positions and orders.
 
-## Alpaca (live data and broker)
+## Alpaca (market data and paper trading)
 
-Alpaca is the broker and live data source; paper trading by default.
+Alpaca supplies the backtest data, the checks of live days, and a paper account. Real money trades only at Schwab.
 
 ```
 export ALPACA_API_KEY=...       # from your Alpaca paper account
 export ALPACA_SECRET_KEY=...
-# export ALPACA_PAPER_TRADE=false   # only to trade real money
 ```
 
 ```python
@@ -185,7 +184,7 @@ provider = AlpacaDataProvider.from_env()   # calendar, daily bars, sampled sprea
 broker = AlpacaBroker.from_env()           # account, positions, market orders (never short)
 ```
 
-How it runs in production: Ultralisk Engine is a Python process that calls Alpaca's APIs directly. Before
+How a paper run works: Ultralisk Engine is a Python process that calls Alpaca's APIs directly. Before
 the open it runs the pre-market pipeline; then every 5 minutes it polls live prices, reads positions
 back from Alpaca, decides, and sends market orders, which Alpaca executes. Alpaca holds the cash and
 shares. The MCP server is not in this path: it only lets Claude read the account in chat. If the
@@ -195,11 +194,11 @@ process stops, positions stay at Alpaca and are read back on restart.
 
 ```
 python -m ultralisk.live --dry-run     # one day: decide and log orders, send nothing
-python -m ultralisk.live               # one day: trade (paper unless ALPACA_PAPER_TRADE=false)
+python -m ultralisk.live               # one day on Alpaca's paper account
 python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: ultralisk_strat)
-python -m ultralisk.live --broker tradestation   # orders at TradeStation instead (see below)
-python -m ultralisk.live --broker schwab --dry-run   # Schwab's data and account, no orders (see below)
-python -m ultralisk.live --broker schwab --max-shares 1 --tag schwab1   # real orders, never more than 1 share; records in <date>.schwab1.*
+python -m ultralisk.live --broker schwab   # real money at Schwab (see below)
+python -m ultralisk.live --broker schwab --dry-run --tag dry   # Schwab's data and account, no orders; records in <date>.dry.*
+python -m ultralisk.live --broker schwab --max-shares 1   # real orders, never more than 1 share
 
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          # run every weekday (admin PowerShell)
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  # stop scheduling
@@ -207,9 +206,9 @@ python scripts/alert_popup.py --register   # show errors from the live run in a 
 ```
 
 The scheduled task starts at 08:45 ET each weekday; Ultralisk Engine exits on holidays and stops at the close
-(including 13:00 early closes); `ultralisk_strat` sells last night's TQQQ at 07:00 pre-market (at 09:30 on Alpaca, or if the 07:00 sale doesn't fill), checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close (not on dates listed in `runs/stocks/no_hold.txt`, one a line, or ever if it says `always`, when it goes flat instead). Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
+(including 13:00 early closes); `ultralisk_strat` sells last night's TQQQ at 07:00 pre-market (at 09:30 on Alpaca, or if the 07:00 sale doesn't fill), checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close. Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
 (prices, scores, targets, orders) is appended to `runs/stocks/decisions/<date>.jsonl`, and after the close the
-day's orders and fills are read back from Alpaca into `runs/stocks/fills/<date>.json`, with slippage in bps
+day's orders and fills are read back from the broker into `runs/stocks/fills/<date>.json`, with slippage in bps
 against the price seen when deciding. If something fails, noise strategies (`ultralisk_strat` and
 the others) try the step again, then skip it and carry on; an error that still stops the day starts it again until the close, reading
 the position back from the broker. Reads are retried, orders are never sent twice blindly, and the last trade of the day is
@@ -217,7 +216,7 @@ checked against the position and sent again if it didn't go through. Errors go t
 `scripts/alert_popup.py`. The machine must be on or asleep (the task wakes it);
 you needn't be logged on (the task runs as you in the background; `-Interactive` registers it to run only while
 you are logged on, without admin rights). The process runs without a window and keeps Windows awake while it runs. Paper trading ran on a $10k Alpaca paper
-account (2026-12-11..17; $100k before) and moved to TradeStation's simulated account on 2026-12-18; position sizes are percentages, so results compare in % terms.
+account (2026-12-11..17; $100k before); position sizes are percentages, so results compare in % terms.
 
 All data lives under `var/` in the repo, or wherever `ULTRALISK_DATA_DIR` points, in four folders
 (`src/ultralisk/data/paths.py`): `market/` (downloads that can be rebuilt: stock and option caches),
@@ -228,37 +227,14 @@ All data lives under `var/` in the repo, or wherever `ULTRALISK_DATA_DIR` points
 Index members come from the SPY and QQQ holdings files, saved daily under `captured/` with the sampled
 live spreads. `.mcp.json` also connects Claude to Alpaca's MCP server (paper, read-only toolsets).
 
-## TradeStation (broker for real money; tested on the simulated account)
+## Schwab (real money)
 
-`--broker tradestation` sends orders to TradeStation and, for the `ultralisk_*` strategies, reads live prices and
-1-minute bars from TradeStation's real-time all-exchange data, with the NYSE calendar (holidays, early closes)
-computed from rules by `exchange_calendars` (`pip install -e ".[tradestation]"`), so no Alpaca keys are needed. TradeStation has no
-fractional shares, so positions are sized in whole shares. Set up once:
-
-```
-# user env vars: TRADESTATION_CLIENT_ID, TRADESTATION_CLIENT_SECRET (your API key)
-python -m ultralisk.execution.tradestation login   # browser sign-in; stores TRADESTATION_REFRESH_TOKEN
-# optional: TRADESTATION_ACCOUNT_ID (default: your only margin account)
-# TRADESTATION_SIM=false only to trade real money (default: simulated account)
-```
-
-The real-money strategy (live since 21 Dec 2026) is `ultralisk_strat` (Ultralisk Strategy): `ultralisk_3x` with
-last night's hold sold at 07:00 ET pre-market, by a Day+ limit order 0.5% under TradeStation's real-time bid
-(unfilled after a minute: cancelled and sold at the open). It needs the task started before 07:00 ET:
-
-```
-powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Strategy ultralisk_strat -Broker tradestation -StartEt 06:45
-```
-
-On Alpaca there is no pre-market bid on the free data plan, so the same strategy sells at the open.
-
-## Schwab (possible replacement for TradeStation; dry runs only so far)
-
-`--broker schwab` does what `--broker tradestation` does through Schwab's Trader API (orders, positions, real-time
-prices, 1-minute bars, the pre-market bid; calendar from rules), without TradeStation's $0.003-a-share clearing
-fee. Schwab has no simulated account, so every order is real: run it with `--dry-run` beside the live broker
-first. Its log and journal go to `<date>.schwab.log` / `<date>.schwab.jsonl`, so both runs can share a day. Whole
-shares; the pre-market sale is a limit order in the SEAMLESS session. Set up once (developer app "Trader API -
+`--broker schwab` sends orders to Schwab's Trader API and, for the `ultralisk_*` strategies, reads live prices, 1-minute
+bars and the pre-market bid from it, with the NYSE calendar computed from rules by `exchange_calendars`
+(`pip install -e ".[schwab]"`), so no Alpaca keys are needed. Schwab has no simulated account: every order is real. It
+has no fractional shares either, so positions are sized in whole shares. `ultralisk_strat` sells last night's hold at
+07:00 ET by a limit order 0.5% under the real-time bid in the SEAMLESS session (unfilled after a minute: cancelled and
+sold at the open), so the task must start before 07:00. Set up once (developer app "Trader API -
 Individual", callback `https://127.0.0.1:8182`), then sign in every week:
 
 ```
@@ -269,7 +245,7 @@ powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Strategy 
 powershell -ExecutionPolicy Bypass -File scripts\schwab_reminder.ps1 -Register   # no admin needed
 ```
 
-That trades real money (Schwab has no simulated account); add `-DryRun` to log decisions without orders.
+That trades real money.
 `-MaxHoldShares 1` keeps at most 1 share overnight while day trades keep their size.
 
 The sign-in lasts 7 days and can't be extended: the run logs a warning when it expires before the next session's
@@ -287,7 +263,7 @@ src/ultralisk/
   pipeline/    Orchestrator, pre-market state, the Strategy type and shared rules, intraday session, portfolio, noise-boundary momentum rule
   backtest/    Backtest runner, research periods, trial log, research-only variants (study.py)
   data/        Data provider protocols, Alpaca live and history providers, index membership, ETF holdings, data folder layout (paths.py), local store, test dummy
-  execution/   Alpaca, TradeStation and Schwab broker adapters, and their shared HTTP requests with retries
+  execution/   Schwab (real money) and Alpaca (paper) broker adapters, and HTTP requests with retries
   live.py      The unattended live trading day
 ```
 

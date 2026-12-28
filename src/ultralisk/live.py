@@ -1,14 +1,11 @@
 """Unattended live trading for one day. A scheduler starts it each weekday morning:
 
-    python -m ultralisk.live            # trade the live strategy (paper unless ALPACA_PAPER_TRADE=false)
-    python -m ultralisk.live --dry-run  # decide and log orders, send nothing
-    python -m ultralisk.live --strategy NAME  # trade another registered strategy
-    python -m ultralisk.live --broker tradestation  # orders at TradeStation (simulated unless TRADESTATION_SIM=false);
-                                                    # a noise strategy's live prices and bars come from TradeStation too,
-                                                    # the calendar from rules: nothing from Alpaca
-    python -m ultralisk.live --broker schwab --dry-run  # the same with Schwab (no simulated account: every order is real);
-                                                        # the journal and log go to <day>.schwab.* so it can run beside another broker
-    python -m ultralisk.live --broker schwab --max-shares 1 --tag schwab1  # real orders, never more than 1 share held
+    python -m ultralisk.live --broker schwab  # real money: orders at Schwab, a noise strategy's live prices and bars
+                                              # from Schwab too, the calendar from rules: nothing from Alpaca
+    python -m ultralisk.live --broker schwab --max-hold-shares 1  # day trades at full size, at most 1 share overnight
+    python -m ultralisk.live --broker schwab --dry-run --tag dry  # decide and log orders, send nothing; the journal and
+                                                                  # log go to <day>.dry.*, apart from the live run's
+    python -m ultralisk.live --strategy NAME  # another registered strategy, on Alpaca's paper account (the default broker)
 
 A noise-momentum strategy (pipeline/noise.py, e.g. noise_qqq) runs its own day: pre-market noise
 bands from the previous sessions' 1-minute bars, a check every 30 minutes from 10:00, market
@@ -35,22 +32,20 @@ import math
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
 from ultralisk import strategies
-from ultralisk.data.alpaca import EASTERN, AlpacaCredentials, AlpacaDataProvider
+from ultralisk.data.alpaca import EASTERN, AlpacaDataProvider
 from ultralisk.data.base import DataProvider
-from ultralisk.data.calendar import NyseCalendar
+from ultralisk.data.calendar import Calendar, NyseCalendar
 from ultralisk.data.paths import DATA_DIR, DataPaths
 from ultralisk.data.store import LocalStore
 from ultralisk.execution.alpaca import AccountSummary, AlpacaBroker, OrderRecord
 from ultralisk.data.schwab import SchwabDataProvider
-from ultralisk.data.tradestation import Calendar, TradeStationDataProvider
 from ultralisk.execution.schwab import SchwabBroker, SchwabCredentials, SchwabHttp
-from ultralisk.execution.tradestation import TradeStationBroker, TradeStationCredentials, TradeStationHttp
 from ultralisk.pipeline import noise
 from ultralisk.pipeline.intraday import decide_orders
 from ultralisk.pipeline.state import PipelineState
@@ -254,9 +249,6 @@ def run_noise_day(
         _attempt(f"{at:%H:%M} check", lambda: check(k, at), pause)
 
     sleep_until(market_close - FLATTEN_BEFORE_CLOSE)
-    if not record_tag and _no_hold(DataPaths(data_dir).no_hold, today):
-        log.info("no overnight hold today (%s): going flat at the close", DataPaths(data_dir).no_hold.name)
-        strategy = replace(strategy, overnight=0.0)
     hold_cap = min((n for n in (max_shares, max_hold_shares) if n is not None), default=None)
     _noise_close(provider, broker, strategy, dry_run, now, market_close, journal, pause, hold_cap)
     sleep_until(market_close)
@@ -445,11 +437,6 @@ def _noise_close(
     log.error("the closing trade in %s is not confirmed: check the position at the broker", sym)
 
 
-def _no_hold(path: Path, today: date) -> bool:
-    """Whether the user has switched off the overnight hold for `today`: its date, or `always`, is a line in `path`."""
-    return path.exists() and not {today.isoformat(), "always"}.isdisjoint(path.read_text(encoding="utf-8").split())
-
-
 def _capped(shares: float, max_shares: int | None) -> float:
     return shares if max_shares is None else max(-max_shares, min(max_shares, shares))
 
@@ -614,26 +601,16 @@ class _AlertFormatter(logging.Formatter):
         return " ".join(text.split())
 
 
-def _trade(args: argparse.Namespace, tag: str) -> int:
+def _trade(args: argparse.Namespace) -> int:
     """Connect and run the day once."""
-    if args.broker == "tradestation":
-        paper = TradeStationCredentials.from_env().sim
-    elif args.broker == "schwab":
-        paper = False  # Schwab has no simulated account
-    else:
-        paper = AlpacaCredentials.from_env().paper
-    log.info("starting: %s %s account, %s%s, strategy %s", args.broker, "paper" if paper else "LIVE MONEY",
+    # Schwab has no simulated account; AlpacaBroker only ever uses the paper one.
+    log.info("starting: %s %s account, %s%s, strategy %s", args.broker, "LIVE MONEY" if args.broker == "schwab" else "paper",
              "dry run" if args.dry_run else "trading", (f" at most {args.max_shares} share(s)" if args.max_shares else "")
              + (f", at most {args.max_hold_shares} share(s) overnight" if args.max_hold_shares is not None else ""), args.strategy)
     strategy = strategies.STRATEGIES[args.strategy]
     broker: Broker
     noise_data: NoiseLiveProvider
-    if args.broker == "tradestation":
-        creds = TradeStationCredentials.from_env()
-        http = TradeStationHttp(creds)
-        broker = TradeStationBroker(http, creds.account_id)
-        noise_data = TradeStationDataProvider(http, NyseCalendar())
-    elif args.broker == "schwab":
+    if args.broker == "schwab":
         schwab = SchwabCredentials.from_env()
         if not schwab_signed_in(schwab, NyseCalendar(), datetime.now(EASTERN)):
             return 1
@@ -644,7 +621,7 @@ def _trade(args: argparse.Namespace, tag: str) -> int:
         broker = AlpacaBroker.from_env()
         noise_data = AlpacaDataProvider.from_env()
     if isinstance(strategy, noise.NoiseMomentum):
-        run_noise_day(noise_data, broker, strategy, dry_run=args.dry_run, record_tag=tag, max_shares=args.max_shares,
+        run_noise_day(noise_data, broker, strategy, dry_run=args.dry_run, record_tag=args.tag, max_shares=args.max_shares,
                       max_hold_shares=args.max_hold_shares)
     else:
         run_trading_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
@@ -678,15 +655,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run one live trading day.")
     parser.add_argument("--dry-run", action="store_true", help="decide and log orders without sending them")
     parser.add_argument("--strategy", choices=sorted(strategies.STRATEGIES), default=strategies.LIVE_STRATEGY)
-    parser.add_argument("--broker", choices=["alpaca", "tradestation", "schwab"], default="alpaca",
-                        help="where orders go; tradestation and schwab also supply a noise strategy's live prices and bars, with the NYSE calendar from rules (no Alpaca)")
+    parser.add_argument("--broker", choices=["alpaca", "schwab"], default="alpaca",
+                        help="alpaca: the paper account (default); schwab: real money, also supplying a noise strategy's live prices and bars, with the NYSE calendar from rules (no Alpaca)")
     parser.add_argument("--max-shares", type=int, help="noise strategies: never hold more than this many shares (a small real test)")
     parser.add_argument("--max-hold-shares", type=int, help="noise strategies: never hold more than this many shares overnight; day trades keep their size")
-    parser.add_argument("--tag", help="records go to <day>.<tag>.* (default: schwab for --broker schwab, else none)")
+    parser.add_argument("--tag", default="", help="records go to <day>.<tag>.*, for a run beside the live one (default: <day>.*)")
     args = parser.parse_args(argv)
     if args.max_shares is not None and (args.max_shares < 1 or not isinstance(strategies.STRATEGIES[args.strategy], noise.NoiseMomentum)):
         parser.error("--max-shares needs a noise strategy and at least 1 share")
-    tag = args.tag if args.tag is not None else "schwab" if args.broker == "schwab" else ""
 
     log_dir = DataPaths().runs("stocks") / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -694,14 +670,14 @@ def main(argv: list[str] | None = None) -> int:
     alerts.setLevel(logging.ERROR)
     alerts.setFormatter(_AlertFormatter(f"{args.broker}{' dry run' if args.dry_run else ''}"))
     handlers: list[logging.Handler] = [
-        logging.FileHandler(log_dir / f"{datetime.now(EASTERN).date().isoformat()}{'.' + tag if tag else ''}.log", encoding="utf-8"),
+        logging.FileHandler(log_dir / f"{datetime.now(EASTERN).date().isoformat()}{'.' + args.tag if args.tag else ''}.log", encoding="utf-8"),
         alerts,
     ]
     if sys.stderr is not None:  # None under pythonw.exe (the scheduled task runs without a console)
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
     _keep_awake()
-    return run_until_done(lambda: _trade(args, tag))
+    return run_until_done(lambda: _trade(args))
 
 
 if __name__ == "__main__":

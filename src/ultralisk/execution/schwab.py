@@ -1,5 +1,5 @@
 """Charles Schwab as the broker (Trader API - Individual): account state, stock positions, market orders,
-extended-hours limit orders and real-time bids, the same interface as `TradeStationBroker`. Schwab has no
+extended-hours limit orders and real-time bids, the same interface as `AlpacaBroker`. Schwab has no
 simulated account: every order is real (test with `--dry-run`).
 
 Credentials (user env vars, never committed; surrounding spaces from copy-paste are stripped): SCHWAB_APP_KEY

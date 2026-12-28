@@ -5,17 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
-# TradeStation's US stock/ETF clearing fee (2026-12-22, from its pricing page): $ per share by the tier's
+# A broker's per-share clearing fee (TradeStation's, the live broker 2026-12-21..28, from its pricing page): $ per share by the tier's
 # monthly share volume. Passing a threshold upgrades the tier for the rest of that month and all of the next
 # ("if you trade 1,000,002 shares by August 10, you will be upgraded to Tier 3 for the remainder of August and
 # September"); a month's rate is the better of last month's total's tier and this month's so far. Tier 1 to start.
-TRADESTATION_TIERS: tuple[tuple[float, float], ...] = (
+CLEARING_FEE_TIERS: tuple[tuple[float, float], ...] = (
     (0, 0.003),
     (100_000, 0.002),
     (1_000_000, 0.001),
     (10_000_000, 0.0),
 )
-# TQQQ's price on the first real fill (2026-12-21). The cache's prices are split-adjusted, so a share count
+# TQQQ's price on 2026-12-21. The cache's prices are split-adjusted, so a share count
 # taken from them would overstate the shares traded in early years: shares are counted as notional / this price.
 TQQQ_REFERENCE_PRICE = 54.2799
 
@@ -24,7 +24,7 @@ TQQQ_REFERENCE_PRICE = 54.2799
 class TieredShareFee:
     """Per-share fee whose rate falls with this or last calendar month's share volume."""
 
-    tiers: tuple[tuple[float, float], ...] = TRADESTATION_TIERS  # (shares a month from, $ a share), ascending
+    tiers: tuple[tuple[float, float], ...] = CLEARING_FEE_TIERS  # (shares a month from, $ a share), ascending
     reference_price: float = TQQQ_REFERENCE_PRICE
     _month: tuple[int, int] | None = field(default=None, repr=False)
     _shares: float = field(default=0.0, repr=False)

@@ -126,7 +126,7 @@ class AlpacaHistoryProvider:
         if snapshot is None:
             raise LookupError(f"no index holdings snapshot on or before {fetched} (when the change list was fetched)")
         return cls(
-            TradingClient(creds.api_key, creds.secret_key, paper=creds.paper),
+            TradingClient(creds.api_key, creds.secret_key, paper=True),
             StockHistoricalDataClient(creds.api_key, creds.secret_key),
             IndexHistory(snapshot[1], snapshot[0], changes),
             root,

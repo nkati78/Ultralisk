@@ -13,7 +13,6 @@ from datetime import date
 
 from ultralisk import strategies
 from ultralisk.backtest import trials
-from ultralisk.backtest.fees import TieredShareFee
 from ultralisk.backtest.runner import DECISION_INTERVAL_MINUTES, run_backtest, run_noise_backtest
 from ultralisk.data.alpaca_history import BENCHMARK, AlpacaHistoryProvider
 from ultralisk.pipeline.noise import NoiseMomentum
@@ -28,8 +27,6 @@ def main() -> None:
     parser.add_argument("--interval", type=int, default=DECISION_INTERVAL_MINUTES, help="minutes between decisions (a multiple of 5)")
     parser.add_argument("--cash", type=float, default=10_000.0)
     parser.add_argument("--cost-bps", type=float, default=None, help="flat cost per trade instead of half-spreads (0 = gross)")
-    parser.add_argument("--fee", choices=["tradestation", "none"], default="none",
-                        help="noise strategies: TradeStation's clearing fee, tiered by monthly shares, or none (default)")
     parser.add_argument("--workers", type=int, default=4, help="parallel downloads")
     args = parser.parse_args()
 
@@ -42,11 +39,10 @@ def main() -> None:
         return
     strategy = strategies.STRATEGIES[args.strategy]
     if isinstance(strategy, NoiseMomentum):
-        fee = TieredShareFee() if args.fee == "tradestation" else None
         result = run_noise_backtest(
-            provider, strategy, args.start, args.end, cost_bps=args.cost_bps, initial_cash=args.cash, benchmark=BENCHMARK, fee=fee
+            provider, strategy, args.start, args.end, cost_bps=args.cost_bps, initial_cash=args.cash, benchmark=BENCHMARK
         )
-        settings = {"bars": "1-minute", "initial_cash": args.cash, "cost_bps": args.cost_bps, "benchmark": BENCHMARK, "fee": args.fee}
+        settings = {"bars": "1-minute", "initial_cash": args.cash, "cost_bps": args.cost_bps, "benchmark": BENCHMARK, "fee": "none"}
     else:
         if args.interval % 5:
             parser.error("--interval must be a multiple of 5 (the cached bars are 5 minutes)")

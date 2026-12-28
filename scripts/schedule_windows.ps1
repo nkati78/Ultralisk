@@ -1,11 +1,9 @@
 ﻿# Registers a Windows scheduled task that runs one Ultralisk trading day every weekday.
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1            # install / update
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove    # uninstall
-#   ... schedule_windows.ps1 -Strategy ultralisk_strat -Broker tradestation -StartEt 06:45
-#       # a strategy other than LIVE_STRATEGY, orders at TradeStation, started early for a 07:00 pre-market sale
-#   ... schedule_windows.ps1 -Strategy ultralisk_strat -Broker schwab -DryRun -StartEt 06:45
-#       # -Broker schwab registers a separate task "Ultralisk Schwab" (so it runs beside the TradeStation one);
-#       # -DryRun decides and logs without sending orders; -MaxHoldShares 1 keeps at most 1 share overnight
+#   ... schedule_windows.ps1 -Strategy ultralisk_strat -Broker schwab -StartEt 06:45
+#       # the real-money run, task "Ultralisk Schwab" (without -Broker schwab: "Ultralisk", Alpaca's paper account),
+#       # started early for a 07:00 pre-market sale; -DryRun decides and logs without sending orders; -MaxHoldShares 1 keeps at most 1 share overnight
 # While a trading day should be running, Windows also tries to start it every 5 minutes: ignored if it is running,
 # so it only matters after the process was killed. (Errors are handled inside the program; the scheduler's own
 # restart setting does not restart a program that exits with an error.)

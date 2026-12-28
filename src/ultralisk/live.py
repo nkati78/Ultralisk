@@ -35,7 +35,7 @@ import math
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
@@ -253,6 +253,9 @@ def run_noise_day(
         _attempt(f"{at:%H:%M} check", lambda: check(k, at), pause)
 
     sleep_until(market_close - FLATTEN_BEFORE_CLOSE)
+    if not record_tag and _no_hold(DataPaths(data_dir).no_hold, today):
+        log.info("no overnight hold today (%s): going flat at the close", DataPaths(data_dir).no_hold.name)
+        strategy = replace(strategy, overnight=0.0)
     _noise_close(provider, broker, strategy, dry_run, now, market_close, journal, pause, max_shares)
     sleep_until(market_close)
     if not dry_run:
@@ -438,6 +441,11 @@ def _noise_close(
         except Exception:
             log.warning("close: try %d of %d failed", n + 1, CLOSE_TRIES, exc_info=True)
     log.error("the closing trade in %s is not confirmed: check the position at the broker", sym)
+
+
+def _no_hold(path: Path, today: date) -> bool:
+    """Whether the user has switched off the overnight hold for `today`: its date is a line in `path`."""
+    return path.exists() and today.isoformat() in path.read_text(encoding="utf-8").split()
 
 
 def _capped(shares: float, max_shares: int | None) -> float:

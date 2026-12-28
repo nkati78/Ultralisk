@@ -46,6 +46,7 @@ import numpy as np
 from overnight import CASH, line, passes, stats, year_table
 from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
+from ultralisk.backtest.study import StudyHooks
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
 from ultralisk.strategies import TIDEWATER_QQQ_TO_TQQQ
@@ -79,7 +80,7 @@ def run(periods: dict[str, tuple[date, date]]) -> None:
         weight, used = vxn_weight()
         runs = {"open": run_noise_backtest(provider, strategy, start, end, initial_cash=CASH, benchmark="SPY"),
                 "vxn_open": run_noise_backtest(provider, replace(strategy, name="tidewater_qqq_to_tqqq_vxn"), start, end,
-                                               initial_cash=CASH, benchmark="SPY", overnight_scale=weight)}
+                                               initial_cash=CASH, benchmark="SPY", study=StudyHooks(overnight_scale=weight))}
         days = [d.day for d in runs["open"].daily]
         out = {k: stats(days, np.array([d.daily_return for d in r.daily])) | {"turnover": r.summary["avg_daily_turnover"]}
                for k, r in runs.items()}

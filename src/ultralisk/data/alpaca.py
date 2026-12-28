@@ -142,7 +142,7 @@ class AlpacaDataProvider:
     def spreads(self, security_ids: list[str], as_of: date, lookback: int) -> dict[str, list[float]]:
         """Daily average spreads from the local store, sampling any missing days from Alpaca."""
         days = self.trading_days(as_of - timedelta(days=lookback * 2 + 14), as_of)[-lookback:]
-        daily: list[dict[str, float]] = []
+        daily: list[dict[str, float | None]] = []
         for day in days:
             sampled: dict[str, float | None] = self._store.load(self._spread_kind, day) or {}
             missing = [sid for sid in security_ids if sid not in sampled]

@@ -37,13 +37,14 @@ import json
 from bisect import bisect_left
 from contextlib import redirect_stdout
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date
 
 import numpy as np
 
 from overnight import CASH, line, passes, stats, year_table
 from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
+from ultralisk.backtest.study import StudyHooks
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
 from ultralisk.pipeline import noise
@@ -121,7 +122,7 @@ def run() -> None:
         runs = {"baseline": run_noise_backtest(provider, base, start, end, initial_cash=CASH, benchmark="SPY")}
         for number, (suffix, hooks) in variants.items():
             runs[suffix] = run_noise_backtest(provider, replace(base, name=f"{base.name}_{suffix}"), start, end,
-                                              initial_cash=CASH, benchmark="SPY", **hooks)
+                                              initial_cash=CASH, benchmark="SPY", study=StudyHooks(**hooks))
         days = [d.day for d in runs["baseline"].daily]
         out = {k: stats(days, np.array([d.daily_return for d in r.daily])) | {"turnover": r.summary["avg_daily_turnover"],
                                                                             "fills": sum(d.fills for d in r.daily)}

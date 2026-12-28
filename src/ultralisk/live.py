@@ -1,4 +1,4 @@
-"""Unattended live trading for one day on Alpaca. A scheduler starts it each weekday morning:
+"""Unattended live trading for one day. A scheduler starts it each weekday morning:
 
     python -m ultralisk.live            # trade the live strategy (paper unless ALPACA_PAPER_TRADE=false)
     python -m ultralisk.live --dry-run  # decide and log orders, send nothing
@@ -8,11 +8,15 @@
                                                     # the calendar from rules: nothing from Alpaca
     python -m ultralisk.live --broker schwab --dry-run  # the same with Schwab (no simulated account: every order is real);
                                                         # the journal and log go to <day>.schwab.* so it can run beside another broker
+    python -m ultralisk.live --broker schwab --max-shares 1 --tag schwab1  # real orders, never more than 1 share held
 
 A noise-momentum strategy (pipeline/noise.py, e.g. noise_qqq) runs its own day: pre-market noise
 bands from the previous sessions' 1-minute bars, a check every 30 minutes from 10:00, market
 orders (fractional longs, whole-share shorts) on the strategy's ETF only, and a flattening order one minute
-before the close. Other holdings in the account are left alone.
+before the close. Other holdings in the account are left alone. A step that fails (a dropped connection, a broker
+error) is tried again, then skipped with an alert; the day goes on. If the day itself stops on an error it is started
+again until the close, reading the position back from the broker. Errors also go to <data dir>/runs/alerts.log, which
+scripts/alert_popup.py shows on screen.
 
 It exits on market holidays, runs the pre-market pipeline, then every 5 minutes from the open
 until 5 minutes before the close (13:00 on early-close days): reads positions and equity back
@@ -57,6 +61,12 @@ SHARE_DECIMALS = 6  # fractional share precision sent to the broker
 PREMARKET_LIMIT_BELOW_BID = 0.005  # the pre-market sale's limit: this far under the bid, so it fills at the bid
 PREMARKET_FILL_WAIT_SECONDS = 60  # then cancel; what's left is sold at the open
 PREMARKET_LATE = timedelta(minutes=30)  # a run started later than this after the exit time skips the pre-market sale
+STEP_TRIES = 3  # a failed step of the noise day is tried this often, STEP_RETRY_SECONDS apart
+STEP_RETRY_SECONDS = 10
+CLOSE_TRIES = 4  # the last trade of the day: sent again until the position is right, while there's time
+CLOSE_RETRY_SECONDS = 3
+CLOSE_CUTOFF = timedelta(seconds=10)  # no new close order this close to the bell
+RESTART_WAITS = (60, 120, 300)  # seconds before the day is started again after an error (then every 300)
 CLOSE_TOLERANCE = 0.01  # at the close a long within this fraction of equity of the overnight hold is kept as is
 
 log = logging.getLogger("ultralisk.live")
@@ -170,6 +180,7 @@ def run_noise_day(
     data_dir: Path = DATA_DIR,  # the data root (data/paths.py)
     pause: Callable[[float], None] = time.sleep,
     record_tag: str = "",  # the journal goes to <day>.<tag>.jsonl (a second broker's run beside the live one)
+    max_shares: int | None = None,  # never hold more than this many shares, long or short (a small real test)
 ) -> None:
     """One day of noise-boundary momentum on `strategy.symbol`, with the backtest's rule
     (`run_noise_backtest`). Decides on the latest IEX trade and the IEX VWAP so far; the day's open
@@ -184,42 +195,35 @@ def run_noise_day(
         log.info("market closed on %s; nothing to do", today)
         return
     market_open, market_close = hours
+    if now() >= market_close:
+        log.warning("started after the %s close; nothing to do", market_close.strftime("%H:%M"))
+        return
     journal = DataPaths(data_dir).runs("stocks") / "decisions" / f"{today.isoformat()}{'.' + record_tag if record_tag else ''}.jsonl"
     sym = strategy.symbol
-
-    days = provider.trading_days(today - timedelta(days=strategy.history_days * 2 + 14), today - timedelta(days=1))[-strategy.history_days:]
-    history = [s for d in days if (rows := provider.minute_rows(sym, d)) and (s := noise.Session.from_rows(rows))]
-    levels = noise.premarket_levels(strategy, history)
-    log.info("pre-market (%s): %s previous close %.2f, daily vol %.2f%%, size %.2f of equity",
-             strategy.name, sym, levels.prev_close, levels.daily_vol * 100, levels.size)
-
-    session_minutes = int((market_close - market_open).total_seconds() // 60)
-    checks = noise.check_minutes(session_minutes, strategy.check_minutes)
-    if strategy.overnight and strategy.overnight_exit:
-        exit_at = datetime.combine(today, strategy.overnight_exit, EASTERN)
-        if now() < exit_at + PREMARKET_LATE:
-            sleep_until(exit_at)
-            _noise_premarket_sale(broker, strategy, dry_run, now(), journal, pause)
-    if strategy.overnight and now() < market_open + timedelta(minutes=checks[0] + 1):
-        sleep_until(market_open)  # a later start leaves any position to the first check's rule
-        _noise_open_sale(broker, strategy, dry_run, now(), journal)
+    levels: noise.NoiseLevels | None = None
     day_open: float | None = None
-    for k in checks:
-        at = market_open + timedelta(minutes=k + 1)
-        if at < now() - timedelta(minutes=1):
-            continue  # started late: skip checks already missed
-        sleep_until(at)
+
+    def load_levels() -> None:
+        nonlocal levels
+        days = provider.trading_days(today - timedelta(days=strategy.history_days * 2 + 14), today - timedelta(days=1))[-strategy.history_days:]
+        history = [s for d in days if (rows := provider.minute_rows(sym, d)) and (s := noise.Session.from_rows(rows))]
+        levels = noise.premarket_levels(strategy, history)
+        log.info("pre-market (%s): %s previous close %.2f, daily vol %.2f%%, size %.2f of equity",
+                 strategy.name, sym, levels.prev_close, levels.daily_vol * 100, levels.size)
+
+    def check(k: int, at: datetime) -> None:
+        nonlocal day_open
+        if levels is None:
+            load_levels()
+        assert levels is not None
         if day_open is None:
             first = provider.minute_rows(sym, today, until=min(at - SIP_DELAY, market_open + timedelta(minutes=1))) if at - SIP_DELAY > market_open else None
             if not first or not any(first):
                 first = provider.minute_rows(sym, today, until=at, live=True)
             day_open = next((r[0] for r in first or [] if r), None)
-        _noise_check(provider, broker, strategy, levels, day_open, k, at, dry_run, journal, pause)
+        _noise_check(provider, broker, strategy, levels, day_open, k, at, dry_run, journal, pause, max_shares)
 
-    sleep_until(market_close - FLATTEN_BEFORE_CLOSE)
-    _noise_close(provider, broker, strategy, dry_run, now(), journal, pause)
-    sleep_until(market_close)
-    if not dry_run:
+    def save_fills() -> None:
         broker.cancel_all()
         # From midnight, so the pre-market sale's order is in the record too.
         orders = broker.order_history(datetime.combine(today, datetime.min.time(), EASTERN))
@@ -230,7 +234,45 @@ def run_noise_day(
         slippage = [f["slippage_bps"] for f in fills if f["slippage_bps"] is not None]
         log.info("fills: %d of %d orders filled, mean slippage %s bps", sum(1 for f in fills if f["filled_quantity"] > 0), len(fills),
                  f"{sum(slippage) / len(slippage):.2f}" if slippage else "n/a")
-    _log_close(broker, strategy.name, dry_run, now(), journal)
+
+    _attempt("pre-market bands", load_levels, pause)  # still missing: tried again at each check; selling the hold doesn't need them
+    checks = noise.check_minutes(int((market_close - market_open).total_seconds() // 60), strategy.check_minutes)
+    if strategy.overnight and strategy.overnight_exit:
+        exit_at = datetime.combine(today, strategy.overnight_exit, EASTERN)
+        if now() < exit_at + PREMARKET_LATE:
+            sleep_until(exit_at)
+            _attempt("pre-market sale", lambda: _noise_premarket_sale(broker, strategy, dry_run, now(), journal, pause), pause)
+    if strategy.overnight and now() < market_open + timedelta(minutes=checks[0] + 1):
+        sleep_until(market_open)  # a later start leaves any position to the first check's rule
+        _attempt("open sale", lambda: _noise_open_sale(broker, strategy, dry_run, now(), journal), pause)
+    for k in checks:
+        at = market_open + timedelta(minutes=k + 1)
+        if at < now() - timedelta(minutes=1):
+            continue  # started late: skip checks already missed
+        sleep_until(at)
+        _attempt(f"{at:%H:%M} check", lambda: check(k, at), pause)
+
+    sleep_until(market_close - FLATTEN_BEFORE_CLOSE)
+    _noise_close(provider, broker, strategy, dry_run, now, market_close, journal, pause, max_shares)
+    sleep_until(market_close)
+    if not dry_run:
+        _attempt("fills record", save_fills, pause)
+    _attempt("close record", lambda: _log_close(broker, strategy.name, dry_run, now(), journal), pause)
+
+
+def _attempt(what: str, step: Callable[[], None], pause: Callable[[float], None]) -> bool:
+    """Run one step of the day; on an error try it again, then give up on the step (logged as an error, so it
+    alerts) but not on the day. Each step reads the position back from the broker first and stops raising
+    once it has sent an order, so a second try never repeats one."""
+    for n in range(1, STEP_TRIES + 1):
+        try:
+            step()
+            return True
+        except Exception:
+            log.log(logging.ERROR if n == STEP_TRIES else logging.WARNING, "%s failed (try %d of %d)", what, n, STEP_TRIES, exc_info=True)
+            if n < STEP_TRIES:
+                pause(STEP_RETRY_SECONDS)
+    return False
 
 
 def _log_close(broker: Broker, strategy: str, dry_run: bool, at: datetime, journal: Path) -> None:
@@ -252,6 +294,7 @@ def _noise_check(
     dry_run: bool,
     journal: Path,
     pause: Callable[[float], None],
+    max_shares: int | None = None,
 ) -> None:
     sym, traded = strategy.symbol, strategy.traded
     if not dry_run:
@@ -274,12 +317,18 @@ def _noise_check(
     new = noise.decide(side, price, upper, lower, vwap, strategy.long_short)
     record |= {"vwap": vwap, "upper": upper, "lower": lower, "side": side, "new_side": new, "orders": []}
     if new != side:
-        target = noise.target_shares(new, levels.size, equity, traded_price, broker.fractional)
+        target = _capped(noise.target_shares(new, levels.size, equity, traded_price, broker.fractional), max_shares)
         steps = [-held, target] if held and target and (held > 0) != (target > 0) else [target - held]  # never cross zero in one order
-        for n, quantity in enumerate(q for q in steps if q):
-            if n and not dry_run:
-                _wait_flat(broker, traded, pause)
-            record["orders"].append(_send(broker, traded, quantity, traded_price, dry_run))
+        try:
+            for n, quantity in enumerate(q for q in steps if q):
+                if n and not dry_run:
+                    _wait_flat(broker, traded, pause)
+                record["orders"].append(_send(broker, traded, quantity, traded_price, dry_run))
+                if "error" in record["orders"][-1]:
+                    break  # don't open the other side on a close that failed
+        except Exception as e:  # an order may be in: leave it to the next check, never repeat it
+            record["error"] = str(e)
+            log.exception("%s check stopped after sending an order", at.strftime("%H:%M"))
     _append(journal, record)
 
 
@@ -334,33 +383,77 @@ def _noise_open_sale(broker: Broker, strategy: noise.NoiseMomentum, dry_run: boo
 
 
 def _noise_close(
-    provider: NoiseLiveProvider, broker: Broker, strategy: noise.NoiseMomentum, dry_run: bool, at: datetime, journal: Path,
-    pause: Callable[[float], None],
+    provider: NoiseLiveProvider, broker: Broker, strategy: noise.NoiseMomentum, dry_run: bool, now: Callable[[], datetime],
+    market_close: datetime, journal: Path, pause: Callable[[float], None], max_shares: int | None = None,
 ) -> None:
     """A minute before the close, at the market: flat, or with `strategy.overnight` long that
-    fraction of equity in fractional shares (one order for the difference; a short is bought back first; a long
-    already within CLOSE_TOLERANCE of equity of it is left as is)."""
+    fraction of equity (one order for the difference; a short is bought back first; a long
+    already within CLOSE_TOLERANCE of equity of it is left as is). The position is then read back; if it isn't
+    there (an order rejected or not filled) the difference is sent again until just before the close. Before
+    sending again, the position must equal the first one plus the fills since: a position that hasn't
+    caught up with a fill would otherwise be bought or sold twice."""
     sym = strategy.traded
-    if not dry_run:
-        broker.cancel_all()
-    held = broker.positions().get(sym, 0.0)
-    record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "held": held, "flatten": True, "orders": []}
-    target = 0.0
-    price = provider.latest_prices([sym]).get(sym) if strategy.overnight else None
-    if price:
-        equity = broker.account().equity
-        target = noise.target_shares(1, strategy.overnight, equity, price, broker.fractional)
-        record |= {"equity": equity, "price": price, "overnight_target": target}
-        if held > 0 and abs(target - held) * price < CLOSE_TOLERANCE * equity:
-            target = held  # already long about the hold: a top-up or trim this small only pays a spread
-    elif strategy.overnight:
-        log.warning("no live price for %s at the close; going flat instead of holding overnight", sym)
-    steps = [-held, target] if held < 0 < target else [target - held]  # never cross zero in one order
-    for n, quantity in enumerate(q for q in steps if q):
-        if n and not dry_run:
-            _wait_flat(broker, sym, pause)
-        record["orders"].append(_send(broker, sym, quantity, price, dry_run))
-    _append(journal, record)
+    since = now() - timedelta(seconds=5)  # the broker's order times are in whole seconds
+    first: float | None = None
+    for n in range(CLOSE_TRIES):
+        if n:
+            pause(CLOSE_RETRY_SECONDS)
+        if now() >= market_close - CLOSE_CUTOFF:
+            break
+        try:
+            if not dry_run:
+                broker.cancel_all()
+            held = broker.positions().get(sym, 0.0)
+            if first is None:
+                first = held
+            else:
+                filled = sum((1 if o.side == "buy" else -1) * o.filled_quantity for o in broker.order_history(since) if o.symbol == sym)
+                if not _same(held, first + filled):
+                    log.warning("close: %s position %s doesn't match %s held plus %s filled yet; waiting", sym, held, first, filled)
+                    continue
+            record: dict[str, Any] = {"time": now().isoformat(), "strategy": strategy.name, "held": held, "flatten": True, "orders": []}
+            target = 0.0
+            price = provider.latest_prices([sym]).get(sym) if strategy.overnight else None
+            if price:
+                equity = broker.account().equity
+                target = _capped(noise.target_shares(1, strategy.overnight, equity, price, broker.fractional), max_shares)
+                record |= {"equity": equity, "price": price, "overnight_target": target}
+                if held > 0 and abs(target - held) * price < CLOSE_TOLERANCE * equity and (max_shares is None or held <= max_shares):
+                    target = held  # already long about the hold: a top-up or trim this small only pays a spread
+            elif strategy.overnight:
+                log.warning("no live price for %s at the close; going flat instead of holding overnight", sym)
+            steps = [q for q in ([-held, target] if held < 0 < target else [target - held]) if q]  # never cross zero in one order
+            try:
+                for i, quantity in enumerate(steps):
+                    if i and not dry_run:
+                        _wait_flat(broker, sym, pause)
+                    record["orders"].append(_send(broker, sym, quantity, price, dry_run))
+                    if "error" in record["orders"][-1]:
+                        break
+            finally:
+                if steps or not n:
+                    _append(journal, record)
+            if dry_run or _reached(broker, sym, target, pause):
+                return
+        except Exception:
+            log.warning("close: try %d of %d failed", n + 1, CLOSE_TRIES, exc_info=True)
+    log.error("the closing trade in %s is not confirmed: check the position at the broker", sym)
+
+
+def _capped(shares: float, max_shares: int | None) -> float:
+    return shares if max_shares is None else max(-max_shares, min(max_shares, shares))
+
+
+def _same(a: float, b: float) -> bool:
+    return abs(a - b) < 10**-SHARE_DECIMALS / 2
+
+
+def _reached(broker: Broker, sym: str, target: float, pause: Callable[[float], None]) -> bool:
+    for _ in range(FLAT_WAIT_SECONDS):
+        if _same(broker.positions().get(sym, 0.0), target):
+            return True
+        pause(1)
+    return False
 
 
 def _send(broker: Broker, sym: str, quantity: float, price: float | None, dry_run: bool) -> dict[str, Any]:
@@ -498,57 +591,104 @@ def schwab_signed_in(creds: SchwabCredentials, calendar: Calendar, now: datetime
     return True
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run one live trading day on Alpaca.")
-    parser.add_argument("--dry-run", action="store_true", help="decide and log orders without sending them")
-    parser.add_argument("--strategy", choices=sorted(strategies.STRATEGIES), default=strategies.LIVE_STRATEGY)
-    parser.add_argument("--broker", choices=["alpaca", "tradestation", "schwab"], default="alpaca",
-                        help="where orders go; tradestation and schwab also supply a noise strategy's live prices and bars, with the NYSE calendar from rules (no Alpaca)")
-    args = parser.parse_args(argv)
+class _AlertFormatter(logging.Formatter):
+    """One line per error: time, which run, what failed, and the exception without its traceback."""
 
-    log_dir = DataPaths().runs("stocks") / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    handlers: list[logging.Handler] = [
-        logging.FileHandler(log_dir / f"{datetime.now(EASTERN).date().isoformat()}{'.schwab' if args.broker == 'schwab' else ''}.log", encoding="utf-8"),
-    ]
-    if sys.stderr is not None:  # None under pythonw.exe (the scheduled task runs without a console)
-        handlers.append(logging.StreamHandler())
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
-    _keep_awake()
+    def __init__(self, run: str) -> None:
+        super().__init__()
+        self._run = run
+
+    def format(self, record: logging.LogRecord) -> str:
+        error = record.exc_info[1] if record.exc_info else None
+        text = f"{self.formatTime(record)} [{self._run}] {record.getMessage()}{f': {error}' if error else ''}"
+        return " ".join(text.split())
+
+
+def _trade(args: argparse.Namespace, tag: str) -> int:
+    """Connect and run the day once."""
     if args.broker == "tradestation":
         paper = TradeStationCredentials.from_env().sim
     elif args.broker == "schwab":
         paper = False  # Schwab has no simulated account
     else:
         paper = AlpacaCredentials.from_env().paper
-    log.info("starting: %s %s account, %s, strategy %s", args.broker, "paper" if paper else "LIVE MONEY",
-             "dry run" if args.dry_run else "trading", args.strategy)
-    try:
-        strategy = strategies.STRATEGIES[args.strategy]
-        broker: Broker
-        if args.broker == "tradestation":
-            creds = TradeStationCredentials.from_env()
-            http = TradeStationHttp(creds)
-            broker = TradeStationBroker(http, creds.account_id)
-            noise_data: NoiseLiveProvider = TradeStationDataProvider(http, NyseCalendar())
-        elif args.broker == "schwab":
-            schwab = SchwabCredentials.from_env()
-            if not schwab_signed_in(schwab, NyseCalendar(), datetime.now(EASTERN)):
-                return 1
-            schwab_http = SchwabHttp(schwab)
-            broker = SchwabBroker(schwab_http, schwab.account_number)
-            noise_data = SchwabDataProvider(schwab_http, NyseCalendar())
-        else:
-            broker = AlpacaBroker.from_env()
-            noise_data = AlpacaDataProvider.from_env()
-        if isinstance(strategy, noise.NoiseMomentum):
-            run_noise_day(noise_data, broker, strategy, dry_run=args.dry_run, record_tag="schwab" if args.broker == "schwab" else "")
-        else:
-            run_trading_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
-    except Exception:
-        log.exception("trading day aborted")
-        return 1  # non-zero lets the scheduler restart it; positions are read back from Alpaca
+    log.info("starting: %s %s account, %s%s, strategy %s", args.broker, "paper" if paper else "LIVE MONEY",
+             "dry run" if args.dry_run else "trading", f" at most {args.max_shares} share(s)" if args.max_shares else "", args.strategy)
+    strategy = strategies.STRATEGIES[args.strategy]
+    broker: Broker
+    noise_data: NoiseLiveProvider
+    if args.broker == "tradestation":
+        creds = TradeStationCredentials.from_env()
+        http = TradeStationHttp(creds)
+        broker = TradeStationBroker(http, creds.account_id)
+        noise_data = TradeStationDataProvider(http, NyseCalendar())
+    elif args.broker == "schwab":
+        schwab = SchwabCredentials.from_env()
+        if not schwab_signed_in(schwab, NyseCalendar(), datetime.now(EASTERN)):
+            return 1
+        schwab_http = SchwabHttp(schwab)
+        broker = SchwabBroker(schwab_http, schwab.account_number)
+        noise_data = SchwabDataProvider(schwab_http, NyseCalendar())
+    else:
+        broker = AlpacaBroker.from_env()
+        noise_data = AlpacaDataProvider.from_env()
+    if isinstance(strategy, noise.NoiseMomentum):
+        run_noise_day(noise_data, broker, strategy, dry_run=args.dry_run, record_tag=tag, max_shares=args.max_shares)
+    else:
+        run_trading_day(AlpacaDataProvider.from_env(), broker, strategy, dry_run=args.dry_run)
     return 0
+
+
+def run_until_done(
+    day: Callable[[], int],
+    now: Callable[[], datetime] = lambda: datetime.now(EASTERN),
+    pause: Callable[[float], None] = time.sleep,
+) -> int:
+    """`day` again after an error, until 16:00 ET: Windows' task scheduler doesn't restart a program that exits
+    with an error. A restarted day reads the position back from the broker and skips what it missed."""
+    failures = 0
+    while True:
+        try:
+            return day()
+        except Exception:
+            # The first failure alerts; the ones after it are the same problem.
+            log.log(logging.WARNING if failures else logging.ERROR, "trading day stopped by an error", exc_info=True)
+        wait = RESTART_WAITS[min(failures, len(RESTART_WAITS) - 1)]
+        failures += 1
+        if now() + timedelta(seconds=wait) >= now().replace(hour=16, minute=0, second=0, microsecond=0):
+            log.error("trading day given up after %d errors", failures)
+            return 1
+        log.info("starting the day again in %d s", wait)
+        pause(wait)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run one live trading day.")
+    parser.add_argument("--dry-run", action="store_true", help="decide and log orders without sending them")
+    parser.add_argument("--strategy", choices=sorted(strategies.STRATEGIES), default=strategies.LIVE_STRATEGY)
+    parser.add_argument("--broker", choices=["alpaca", "tradestation", "schwab"], default="alpaca",
+                        help="where orders go; tradestation and schwab also supply a noise strategy's live prices and bars, with the NYSE calendar from rules (no Alpaca)")
+    parser.add_argument("--max-shares", type=int, help="noise strategies: never hold more than this many shares (a small real test)")
+    parser.add_argument("--tag", help="records go to <day>.<tag>.* (default: schwab for --broker schwab, else none)")
+    args = parser.parse_args(argv)
+    if args.max_shares is not None and (args.max_shares < 1 or not isinstance(strategies.STRATEGIES[args.strategy], noise.NoiseMomentum)):
+        parser.error("--max-shares needs a noise strategy and at least 1 share")
+    tag = args.tag if args.tag is not None else "schwab" if args.broker == "schwab" else ""
+
+    log_dir = DataPaths().runs("stocks") / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    alerts = logging.FileHandler(DataPaths().alerts, encoding="utf-8", delay=True)
+    alerts.setLevel(logging.ERROR)
+    alerts.setFormatter(_AlertFormatter(f"{args.broker}{' dry run' if args.dry_run else ''}"))
+    handlers: list[logging.Handler] = [
+        logging.FileHandler(log_dir / f"{datetime.now(EASTERN).date().isoformat()}{'.' + tag if tag else ''}.log", encoding="utf-8"),
+        alerts,
+    ]
+    if sys.stderr is not None:  # None under pythonw.exe (the scheduled task runs without a console)
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+    _keep_awake()
+    return run_until_done(lambda: _trade(args, tag))
 
 
 if __name__ == "__main__":

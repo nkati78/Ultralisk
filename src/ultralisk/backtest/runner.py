@@ -1,10 +1,11 @@
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, time, timedelta
 from statistics import mean, stdev
 
 from ultralisk.backtest.fees import TieredShareFee
+from ultralisk.backtest.study import StudyHooks, limit_fill
 from ultralisk.data.base import BacktestDataProvider, MinuteDataProvider
 from ultralisk.data.extended import ExtendedHours
 from ultralisk.pipeline import noise
@@ -102,21 +103,11 @@ def run_noise_backtest(
     initial_cash: float = 10_000.0,
     benchmark: str | None = None,
     margin_rate: float = 0.0,  # yearly interest on cash borrowed overnight, charged per calendar day / 360
-    overnight_scale: Callable[[date], float] | None = None,  # day -> multiplier on `overnight` for that night's hold
     premarket_sale: Callable[[str, date, time], tuple[float, float] | None] | None = None,  # (price, cost bps); default ExtendedHours().sale_rebased on the day's open
-    day_mode: Callable[[date], str] | None = None,  # day -> "long_short", "long_only" or "flat" (no day trades); default from the strategy
-    checks: Callable[[int], list[int]] | None = None,  # session minutes -> check minutes; default noise.check_minutes
-    vwap_exit: bool = True,  # False: exit on the band alone (trials 57-61)
-    close_scale: Callable[[int], float] | None = None,  # side held at the close (1, -1, 0) -> multiplier on that night's hold (trial 66)
-    exit_buffer: float = 0.0,  # fraction of the band's sigma a position gives back before its exit band (trial 67)
-    entry_scale: Callable[[float, int], float] | None = None,  # (open / previous close - 1, side) -> multiplier on a day position's size (trial 68)
-    band_scale: float = 1.0,  # multiplier on the noise per minute, so on the bands' distance from their anchors (trials 71-73)
     fee_bps: float = 0.0,  # broker fee per trade in bps of notional, on top of the spread cost, the pre-market sale included (trial 83)
     fee: TieredShareFee | None = None,  # per-share fee tiered by monthly volume (TradeStation's clearing fee), every fill
-    fill_delay: int = 0,  # extra minutes between a check's decision and its fill (trials 90-92); the close trade is unchanged
-    fractional: bool = True,  # False: longs in whole shares too, as TradeStation trades (trial 93)
-    entry_ok: Callable[[date, int, int], bool] | None = None,  # (day, check minute, new side) -> enter? False = stay flat (trials 96-97)
-    limit_window: int = 0,  # minutes a check's order rests as a limit at the traded fund's last price before going to market (trials 101-103)
+    fractional: bool = True,  # False: longs in whole shares too, as TradeStation and Schwab trade (trial 93)
+    study: StudyHooks = StudyHooks(),  # one-change research variants (backtest/study.py)
 ) -> BacktestResult:
     """Noise-boundary momentum on 1-minute bars, with the live schedule: each check decides on the
     close of the minute before it and fills at the first trade after it (the next minute's open),
@@ -125,12 +116,8 @@ def run_noise_backtest(
     `strategy.overnight`, that last trade instead leaves `overnight` x equity long (fractional shares),
     sold at the next session's first trade (with `strategy.overnight_exit`, at the first pre-market trade from
     that time, at half that time's sampled spread, else at the open); NAV is marked at each session's last 1-minute close.
-    With `limit_window` N, a check's order is a limit at the traded fund's last trade of the decision minute: it fills
-    at the next minute's open, paying the half-spread, if that open is at or better than the limit (marketable);
-    else at the limit, with no spread cost, in the first of the next N minutes whose low (buy) or high (sell) goes
-    strictly through it; else it goes to market at the first trade N minutes after the check, paying the half-spread.
     With `strategy.trade_symbol`, decisions use `strategy.symbol`'s prices but the orders, fills,
-    sizing, costs and marks are in the traded fund."""
+    sizing, costs and marks are in the traded fund. A session with no minute bars in the cache is an error."""
     extended = None
     if strategy.overnight_exit and premarket_sale is None:
         extended = ExtendedHours()
@@ -145,13 +132,15 @@ def run_noise_backtest(
         session = noise.Session.from_rows(rows) if rows else None
         trows = rows if strategy.traded == strategy.symbol else provider.minute_rows(strategy.traded, day)
         tsession = noise.Session.from_rows(trows) if trows else None
+        if day >= start and (session is None or tsession is None):
+            raise ValueError(f"no 1-minute bars for {strategy.symbol if session is None else strategy.traded} on {day}: "
+                             "run scripts/update_market_data.py to fill the gap")
         if day < start or len(history) < strategy.history_days or session is None or rows is None or tsession is None or trows is None:
             if session is not None:
                 history.append(session)
             continue
-        levels = noise.premarket_levels(strategy, history[-strategy.history_days:])
-        if band_scale != 1.0:
-            levels = replace(levels, sigma=[s * band_scale for s in levels.sigma])
+        levels = study.levels(noise.premarket_levels(strategy, history[-strategy.history_days:]))
+        anchors = max(session.open, levels.prev_close), min(session.open, levels.prev_close)
         if cost_bps is None:
             spreads = provider.spreads([strategy.traded], provider.previous_trading_day(day), ADV_DAYS)[strategy.traded]
             cost = half_spread_bps(spreads) if spreads else 0.0
@@ -160,7 +149,7 @@ def run_noise_backtest(
         # First trade at or after each minute's start: where an order sent at that time fills.
         fills: list[float | None] = [None] * len(trows)
         for k in range(len(trows) - 1, -1, -1):
-            fills[k] = trows[k][0] if trows[k] else (fills[k + 1] if k + 1 < len(trows) else None)
+            fills[k] = r[0] if (r := trows[k]) else (fills[k + 1] if k + 1 < len(trows) else None)
 
         traded, n_fills = 0.0, 0
 
@@ -192,48 +181,34 @@ def run_noise_backtest(
         if shares:  # the overnight hold, sold at the open
             trade(-shares, fills[0] or tsession.open)
 
-        mode = day_mode(day) if day_mode else ("long_short" if strategy.long_short else "long_only")
-        schedule = checks(len(rows)) if checks else noise.check_minutes(len(rows), strategy.check_minutes)
+        mode = study.day_mode(day) if study.day_mode else ("long_short" if strategy.long_short else "long_only")
+        schedule = study.checks(len(rows)) if study.checks else noise.check_minutes(len(rows), strategy.check_minutes)
         for k in schedule if mode != "flat" else []:
             price = session.closes[k]
-            fill = fills[k + 1 + fill_delay] if k + 1 + fill_delay < len(fills) else None
+            fill = fills[k + 1 + study.fill_delay] if k + 1 + study.fill_delay < len(fills) else None
             if fill is None:
                 break
-            upper, lower = noise.bands(levels, session.open, k)
             side = (shares > 0) - (shares < 0)
-            vwap = (noise.vwap(rows[:k + 1]) or price) if vwap_exit else (upper + lower) / 2  # between the bands: the bands decide
-            if exit_buffer and side:  # exit on looser bands; an exit is then a fresh decision on the entry bands
-                high, low = max(session.open, levels.prev_close), min(session.open, levels.prev_close)
-                give = exit_buffer * (upper / high - 1)
-                held = noise.decide(side, price, upper - high * give, lower + low * give, vwap, mode == "long_short")
-                new = side if held == side else noise.decide(0, price, upper, lower, vwap, mode == "long_short")
-            else:
-                new = noise.decide(side, price, upper, lower, vwap, mode == "long_short")
-            if new and new != side and entry_ok and not entry_ok(day, k, new):
+            vwap = noise.vwap(rows[:k + 1]) or price
+            new = study.decide(side, price, noise.bands(levels, session.open, k), anchors, vwap, mode == "long_short")
+            if new and new != side and study.entry_ok and not study.entry_ok(day, k, new):
                 new = 0  # entry refused: a held position still exits (or a reversal goes flat)
-            if new != side:
-                scale = entry_scale(session.open / levels.prev_close - 1, new) if entry_scale and new else 1.0
-                target = noise.target_shares(new, levels.size * scale, cash + shares * fill, fill, fractional)
-                if target != shares and limit_window:
-                    quantity, limit = target - shares, tsession.closes[k]
-                    buy = quantity > 0
-                    first = trows[k + 1]
-                    if first and (first[0] <= limit if buy else first[0] >= limit):
-                        trade(quantity, first[0])  # marketable on arrival
-                        limit_counts["marketable"] += 1
-                    elif next((j for j in range(k + 1, min(k + 1 + limit_window, len(trows)))
-                               if trows[j] and (trows[j][2] < limit if buy else trows[j][1] > limit)), None) is not None:
-                        trade(quantity, limit, spread=0.0)  # rested and traded through
-                        limit_counts["rested"] += 1
-                    elif k + 1 + limit_window < len(fills) and (late := fills[k + 1 + limit_window]) is not None:
-                        trade(quantity, late)  # unfilled: to market
-                        limit_counts["to_market"] += 1
-                elif target != shares:
-                    trade(target - shares, fill)
+            if new == side:
+                continue
+            scale = study.entry_scale(session.open / levels.prev_close - 1, new) if study.entry_scale and new else 1.0
+            target = noise.target_shares(new, levels.size * scale, cash + shares * fill, fill, fractional)
+            if target == shares:
+                continue
+            if not study.limit_window:
+                trade(target - shares, fill)
+            elif order := limit_fill(target - shares, tsession.closes[k], trows, fills, k + 1, study.limit_window):
+                kind, at = order
+                trade(target - shares, at, spread=0.0 if kind == "rested" else None)
+                limit_counts[kind] += 1
         last = fills[-1] or tsession.close
-        size = strategy.overnight * (overnight_scale(day) if overnight_scale else 1.0)
-        if close_scale:
-            size *= close_scale((shares > 0) - (shares < 0))
+        size = strategy.overnight * (study.overnight_scale(day) if study.overnight_scale else 1.0)
+        if study.close_scale:
+            size *= study.close_scale((shares > 0) - (shares < 0))
         overnight = noise.target_shares(1, size, cash + shares * last, last, fractional)
         if overnight != shares:
             trade(overnight - shares, last)
@@ -246,7 +221,7 @@ def run_noise_backtest(
         nav = close_nav
         history.append(session)
     summary = summarize(daily, initial_cash)
-    if limit_window:
+    if study.limit_window:
         summary |= {f"limit_{k}": float(v) for k, v in limit_counts.items()}
     return BacktestResult(daily=daily, summary=summary)
 

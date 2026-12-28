@@ -29,6 +29,7 @@ import numpy as np
 from overnight import CASH, line, passes, stats
 from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
+from ultralisk.backtest.study import StudyHooks
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
 from ultralisk.strategies import ULTRALISK_STRAT
@@ -44,7 +45,7 @@ def run() -> None:
     runs = {
         base.name: run_noise_backtest(provider, base, START, END, initial_cash=CASH, benchmark="SPY"),
         test.name: run_noise_backtest(provider, test, START, END, initial_cash=CASH, benchmark="SPY",
-                                      day_mode=lambda day: "flat"),
+                                      study=StudyHooks(day_mode=lambda day: "flat")),
     }
     days = [d.day for d in runs[base.name].daily]
     rets = {k: np.array([d.daily_return for d in r.daily]) for k, r in runs.items()}

@@ -33,6 +33,7 @@ import numpy as np
 from overnight import CASH, line, passes, stats, year_table
 from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
+from ultralisk.backtest.study import StudyHooks
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
 from ultralisk.strategies import ULTRALISK_3X, ULTRALISK_STRAT
@@ -67,7 +68,7 @@ def run() -> None:
             scale, skipped = weekend_scale(provider.trading_days(start, end + timedelta(days=10)))
             runs = {"plain": run_noise_backtest(provider, strategy, start, end, initial_cash=CASH, benchmark="SPY"),
                     "no_weekend": run_noise_backtest(provider, replace(strategy, name=name), start, end,
-                                                     initial_cash=CASH, benchmark="SPY", overnight_scale=scale)}
+                                                     initial_cash=CASH, benchmark="SPY", study=StudyHooks(overnight_scale=scale))}
             days = [d.day for d in runs["plain"].daily]
             out = {k: stats(days, np.array([d.daily_return for d in r.daily])) | {"turnover": r.summary["avg_daily_turnover"]}
                    for k, r in runs.items()}

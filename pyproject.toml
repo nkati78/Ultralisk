@@ -16,10 +16,21 @@ ultralisk-options-live = "ultralisk.options.live:main"
 [project.optional-dependencies]
 alpaca = ["alpaca-py>=0.45", "openpyxl>=3.1", "tzdata"]
 tradestation = ["exchange_calendars>=4.5", "tzdata"]
-dev = ["pytest>=8", "alpaca-py>=0.45", "openpyxl>=3.1", "tzdata", "exchange_calendars>=4.5"]
+dev = ["pytest>=8", "alpaca-py>=0.45", "openpyxl>=3.1", "tzdata", "exchange_calendars>=4.5", "mypy>=2.5", "ruff>=0.17", "types-openpyxl"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.mypy]
+files = ["src/ultralisk"]
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = "exchange_calendars.*"
+ignore_missing_imports = true
+
+[tool.ruff.lint]
+select = ["F", "E9"]  # real mistakes only (unused or undefined names, syntax), not style

@@ -9,6 +9,7 @@ import pytest
 
 from ultralisk.backtest.fees import TieredShareFee
 from ultralisk.backtest.runner import run_noise_backtest
+from ultralisk.backtest.study import StudyHooks
 from ultralisk.data.alpaca import EASTERN
 from ultralisk.execution.alpaca import AccountSummary, OrderRecord
 from ultralisk.live import run_noise_day
@@ -112,26 +113,26 @@ def test_backtest_goes_long_on_a_breakout_and_flattens_at_the_close() -> None:
 
 def test_backtest_skips_day_trades_on_a_flat_day() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
-    result = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, day_mode=lambda day: "flat")
+    result = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, study=StudyHooks(day_mode=lambda day: "flat"))
     assert result.daily[-1].fills == 0 and result.daily[-1].nav == 10_000.0
 
 
 def test_backtest_takes_a_custom_check_schedule() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
-    result = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, checks=lambda n: [])
+    result = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, study=StudyHooks(checks=lambda n: []))
     assert result.daily[-1].fills == 0
 
 
 def test_backtest_sizes_a_day_position_by_the_gap() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
-    result = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, entry_scale=lambda gap, side: 0.5)
+    result = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, study=StudyHooks(entry_scale=lambda gap, side: 0.5))
     shares = _long(5_000.0 / 103.0)
     assert result.daily[-1].nav == pytest.approx(10_000.0 - 2 * shares * 103.0 * 1e-4)
 
 
 def test_backtest_skips_the_hold_after_a_day_held_long_when_told() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
-    result = run_noise_backtest(provider, NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY, close_scale=lambda side: 0.0 if side > 0 else 1.0)
+    result = run_noise_backtest(provider, NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY, study=StudyHooks(close_scale=lambda side: 0.0 if side > 0 else 1.0))
     assert result.daily[-1].net_exposure == 0.0
 
 
@@ -139,7 +140,7 @@ def test_backtest_exit_buffer_keeps_a_long_that_dips_just_below_the_band() -> No
     today = _trend(100.0, 101.0, 20)
     today[50:60] = [[100.56] * 4 + [1000.0]] * 10  # at 10:30 below the upper band (~100.576), above the buffered one (~100.538)
     plain = run_noise_backtest(FakeMinuteHistory(today), NOISE_QQQ, DAYS[-2], DAY)
-    buffered = run_noise_backtest(FakeMinuteHistory(today), NOISE_QQQ, DAYS[-2], DAY, exit_buffer=0.5)
+    buffered = run_noise_backtest(FakeMinuteHistory(today), NOISE_QQQ, DAYS[-2], DAY, study=StudyHooks(exit_buffer=0.5))
     assert plain.daily[-1].fills == 4  # out at 10:30, back in at 11:00, flat at the close
     assert buffered.daily[-1].fills == 2  # held through the dip
 
@@ -147,7 +148,7 @@ def test_backtest_exit_buffer_keeps_a_long_that_dips_just_below_the_band() -> No
 def test_backtest_band_scale_widens_the_bands() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
     assert run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY).daily[-1].fills == 2
-    assert run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, band_scale=100.0).daily[-1].fills == 0  # 3% isn't beyond 100x the noise
+    assert run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, study=StudyHooks(band_scale=100.0)).daily[-1].fills == 0  # 3% isn't beyond 100x the noise
 
 
 def test_backtest_stays_flat_on_a_quiet_day() -> None:
@@ -171,7 +172,7 @@ def test_backtest_holds_overnight_from_the_close_and_sells_at_the_open() -> None
 
 def test_backtest_scales_each_nights_hold() -> None:
     result = run_noise_backtest(FakeMinuteHistory(_quiet(101.0, 0.1)), NOISE_QQQ_OVERNIGHT, DAYS[-2], DAY,
-                                overnight_scale=lambda day: 0.5)
+                                study=StudyHooks(overnight_scale=lambda day: 0.5))
 
     first = result.daily[0]
     held = _long(5_000.0 / 100.5)  # half of equity, bought at the last minute's first trade
@@ -496,7 +497,7 @@ def test_a_tagged_live_day_keeps_its_own_fills_from_before_the_pre_market_sale(t
 def test_backtest_fill_delay_fills_later() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 390))
     now = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0)
-    late = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, fill_delay=5)
+    late = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, study=StudyHooks(fill_delay=5))
     assert late.daily[-1].fills == now.daily[-1].fills
     assert late.daily[-1].nav < now.daily[-1].nav  # a rising day: later long entries pay more
 
@@ -504,7 +505,7 @@ def test_backtest_fill_delay_fills_later() -> None:
 def test_backtest_limit_orders_count_every_order() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 390))
     market = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0)
-    limit = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, limit_window=2)
+    limit = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, study=StudyHooks(limit_window=2))
     s = limit.summary
     assert s["limit_marketable"] + s["limit_rested"] + s["limit_to_market"] > 0
     assert "limit_rested" not in market.summary
@@ -519,7 +520,7 @@ def test_backtest_whole_share_longs() -> None:
 
 def test_backtest_entry_filter_can_refuse_every_entry() -> None:
     provider = FakeMinuteHistory(_trend(100.0, 103.0, 20))
-    none = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, entry_ok=lambda d, k, side: False)
+    none = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, study=StudyHooks(entry_ok=lambda d, k, side: False))
     assert none.daily[-1].fills == 0
 
 

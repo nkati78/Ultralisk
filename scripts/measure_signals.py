@@ -18,7 +18,7 @@ Logged to the research trial log as one "study" holding all 10 hypotheses.
 import argparse
 import math
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date
 from statistics import mean, stdev
 
 import numpy as np

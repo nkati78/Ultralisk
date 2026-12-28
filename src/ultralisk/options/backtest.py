@@ -144,8 +144,8 @@ def run_option_backtest(
             ))
             nav = new_nav
         for u in strategy.underlyings:
-            if (s := noise.Session.from_rows(data[u].underlying)) is not None:
-                sessions[u].append(s)
+            if (session := noise.Session.from_rows(data[u].underlying)) is not None:
+                sessions[u].append(session)
 
     summary = summarize(daily, initial_cash) | {k: float(v) for k, v in counts.items()} | {"max_short_premium_of_nav": max_short}
     return BacktestResult(daily=daily, summary=summary)

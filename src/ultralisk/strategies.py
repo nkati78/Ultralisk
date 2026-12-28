@@ -152,14 +152,12 @@ ULTRALISK_2X_QLD_OWN_BANDS = replace(TIDEWATER_QLD, name="ultralisk_2x_qld_own_b
 ULTRALISK_3X = replace(TIDEWATER_QQQ_TO_TQQQ, name="ultralisk_3x", description="ultralisk_1x's QQQ signals and sizes, with every order in TQQQ instead of QQQ.")
 ULTRALISK_3X_OWN_BANDS = replace(TIDEWATER_TQQQ, name="ultralisk_3x_own_bands", description="ultralisk_1x's rule on TQQQ: bands, size and orders all from TQQQ.")
 
-STRATEGIES: dict[str, Strategy | NoiseMomentum] = {
-    s.name: s
-    for s in [
-        REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER, TIDEWATER_5M, TIDEWATER_TQQQ, TIDEWATER_QQQ_TO_TQQQ,
-        TIDEWATER_QQQ_TO_TQQQ_0700, ULTRALISK_STRATEGY, ULTRALISK_STRAT, TIDEWATER_QLD, TIDEWATER_QQQ_TO_QLD, TIDEWATER_MARGIN_2X,
-        ULTRALISK_1X, ULTRALISK_1X_5MIN, ULTRALISK_2X_MARGIN, ULTRALISK_2X_QLD, ULTRALISK_2X_QLD_OWN_BANDS,
-        ULTRALISK_3X, ULTRALISK_3X_OWN_BANDS,
-    ]
-}
+_ALL: list[Strategy | NoiseMomentum] = [
+    REBOUND, NOISE_QQQ, NOISE_QQQ_OVERNIGHT, TIDEWATER, TIDEWATER_5M, TIDEWATER_TQQQ, TIDEWATER_QQQ_TO_TQQQ,
+    TIDEWATER_QQQ_TO_TQQQ_0700, ULTRALISK_STRATEGY, ULTRALISK_STRAT, TIDEWATER_QLD, TIDEWATER_QQQ_TO_QLD, TIDEWATER_MARGIN_2X,
+    ULTRALISK_1X, ULTRALISK_1X_5MIN, ULTRALISK_2X_MARGIN, ULTRALISK_2X_QLD, ULTRALISK_2X_QLD_OWN_BANDS,
+    ULTRALISK_3X, ULTRALISK_3X_OWN_BANDS,
+]
+STRATEGIES = {s.name: s for s in _ALL}
 
 LIVE_STRATEGY = ULTRALISK_STRAT.name  # what the scheduled live run trades (Rebound to 2026-12-05; noise_qqq, then noise_qqq_overnight, never traded; tidewater 2026-12-08..10; tidewater_qqq_to_tqqq 2026-12-14..15, ultralisk_3x to 2026-12-17; ultralisk_strat on TradeStation SIM 2026-12-18, real money from 2026-12-21)

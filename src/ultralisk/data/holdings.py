@@ -25,7 +25,7 @@ def parse_spy_holdings(xlsx: bytes) -> list[str]:
     """Tickers from State Street's SPY holdings workbook (header row starts with "Name", "Ticker")."""
     import openpyxl
 
-    sheet = openpyxl.load_workbook(io.BytesIO(xlsx), read_only=True).active
+    sheet = openpyxl.load_workbook(io.BytesIO(xlsx), read_only=True).worksheets[0]
     tickers: list[str] = []
     in_table = False
     for row in sheet.iter_rows(values_only=True):

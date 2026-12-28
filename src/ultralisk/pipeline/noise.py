@@ -14,7 +14,7 @@ Validated (trials 11, 14, 15) on QQQ long-short, 14 days / 30 minutes, max_lever
 
 Optionally (`overnight` > 0, trial 25) the close becomes a buy of `overnight` x equity (fractional
 shares), held until the next session's open: the overnight drift, which doesn't overlap the
-intraday trading (its first check is 30 minutes after the open). Backtest only so far.
+intraday trading (its first check is 30 minutes after the open).
 """
 
 import math

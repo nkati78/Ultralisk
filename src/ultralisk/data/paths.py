@@ -11,6 +11,7 @@
       runs/                             what live (paper) trading did, per side
         stocks/  logs  decisions  fills
         options/ logs  decisions  fills
+        alerts.log                      errors from the live runs, shown on screen by scripts/alert_popup.py
       research/                         output of study scripts
 """
 
@@ -46,6 +47,10 @@ class DataPaths:
 
     def runs(self, side: Side) -> Path:
         return self.root / "runs" / side
+
+    @property
+    def alerts(self) -> Path:
+        return self.root / "runs" / "alerts.log"
 
     @property
     def research(self) -> Path:

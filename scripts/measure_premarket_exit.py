@@ -35,7 +35,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from datetime import date, datetime, time
 from pathlib import Path
-from statistics import mean, median, stdev
+from statistics import median
 
 sys.path.insert(0, str(Path(__file__).parent))
 from study_data import returns_by_year  # noqa: E402

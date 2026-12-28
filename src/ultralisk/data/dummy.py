@@ -4,7 +4,6 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-from ultralisk.core.events import MarketEvent
 from ultralisk.data.base import DecisionPrices
 
 HISTORY_END = date(2030, 12, 31)
@@ -12,6 +11,12 @@ MARKET_OPEN = time(9, 30)
 BAR_MINUTES = 5
 BARS_PER_DAY = 78  # 09:35 .. 16:00
 DAILY_VOL = 0.02
+
+
+@dataclass(frozen=True)
+class Bar:
+    timestamp: datetime
+    price: float  # the last trade
 
 
 @dataclass(frozen=True)
@@ -148,7 +153,7 @@ class DummyDataProvider:
             ))
         return out
 
-    def intraday_bars(self, security_id: str, day: date) -> list[MarketEvent]:
+    def intraday_bars(self, security_id: str, day: date) -> list[Bar]:
         dates, prices = self._path(security_id)
         i = bisect_right(dates, day) - 1
         if i < 0 or dates[i] != day:
@@ -161,12 +166,11 @@ class DummyDataProvider:
         for _ in range(BARS_PER_DAY):
             walk.append(walk[-1] + rng.gauss(0.0, DAILY_VOL / math.sqrt(BARS_PER_DAY)))
 
-        bars: list[MarketEvent] = []
+        bars: list[Bar] = []
         for k in range(1, BARS_PER_DAY + 1):
             frac = k / BARS_PER_DAY
             log_move = walk[k] - frac * walk[-1] + frac * log_move_to_close  # pinned to the close
-            bars.append(MarketEvent(
-                symbol=security_id,
+            bars.append(Bar(
                 timestamp=datetime.combine(day, MARKET_OPEN) + timedelta(minutes=BAR_MINUTES * k),
                 price=prev_close * math.exp(log_move),
             ))

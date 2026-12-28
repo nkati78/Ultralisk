@@ -39,6 +39,7 @@ import numpy as np
 from overnight import CASH, line, passes, stats
 from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
+from ultralisk.backtest.study import StudyHooks
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
 from ultralisk.pipeline import noise
@@ -60,7 +61,7 @@ def backtest(offset: int) -> dict:
     strategy = replace(ULTRALISK_STRAT, name=name(offset)) if offset else ULTRALISK_STRAT
     checks = (lambda n: [k + offset for k in noise.check_minutes(n, strategy.check_minutes)]) if offset else None
     result = run_noise_backtest(AlpacaHistoryProvider.from_env(), strategy, START, END, initial_cash=CASH, benchmark="SPY",
-                                checks=checks)
+                                study=StudyHooks(checks=checks))
     return {"name": strategy.name, "days": [d.day for d in result.daily], "rets": [d.daily_return for d in result.daily],
             "spy": [d.benchmark_return or 0.0 for d in result.daily], "turnover": result.summary["avg_daily_turnover"],
             "fills": sum(d.fills for d in result.daily)}

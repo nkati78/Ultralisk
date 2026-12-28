@@ -199,16 +199,22 @@ python -m ultralisk.live               # one day: trade (paper unless ALPACA_PAP
 python -m ultralisk.live --strategy NAME   # trade another registered strategy (default: ultralisk_strat)
 python -m ultralisk.live --broker tradestation   # orders at TradeStation instead (see below)
 python -m ultralisk.live --broker schwab --dry-run   # Schwab's data and account, no orders (see below)
+python -m ultralisk.live --broker schwab --max-shares 1 --tag schwab1   # real orders, never more than 1 share; records in <date>.schwab1.*
 
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1          # run every weekday (admin PowerShell)
 powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Remove  # stop scheduling
+python scripts/alert_popup.py --register   # show errors from the live run in a window on screen (no admin)
 ```
 
 The scheduled task starts at 08:45 ET each weekday; Ultralisk Engine exits on holidays and stops at the close
 (including 13:00 early closes); `ultralisk_strat` sells last night's TQQQ at 07:00 pre-market (at 09:30 on Alpaca, or if the 07:00 sale doesn't fill), checks every 30 minutes from 10:00 and buys the overnight hold a minute before the close. Logs go to `runs/stocks/logs/<date>.log`. For analysis, each 5-minute decision
 (prices, scores, targets, orders) is appended to `runs/stocks/decisions/<date>.jsonl`, and after the close the
 day's orders and fills are read back from Alpaca into `runs/stocks/fills/<date>.json`, with slippage in bps
-against the price seen when deciding. The machine must be on or asleep (the task wakes it);
+against the price seen when deciding. If something fails, noise strategies (`ultralisk_strat` and
+the others) try the step again, then skip it and carry on; an error that still stops the day starts it again until the close, reading
+the position back from the broker. Reads are retried, orders are never sent twice blindly, and the last trade of the day is
+checked against the position and sent again if it didn't go through. Errors go to `runs/alerts.log`, shown on screen by
+`scripts/alert_popup.py`. The machine must be on or asleep (the task wakes it);
 you needn't be logged on (the task runs as you in the background; `-Interactive` registers it to run only while
 you are logged on, without admin rights). The process runs without a window and keeps Windows awake while it runs. Paper trading ran on a $10k Alpaca paper
 account (2026-12-11..17; $100k before) and moved to TradeStation's simulated account on 2026-12-18; position sizes are percentages, so results compare in % terms.
@@ -275,15 +281,15 @@ src/ultralisk/
   strategies.py  Named stock/ETF strategies (signals and parameters); the live one is ultralisk_strat
   options/     The options side: SPY/QQQ option data cache, strategies, backtester, broker and live runner
   pipeline/    Orchestrator, pre-market state, the Strategy type and shared rules, intraday session, portfolio, noise-boundary momentum rule
-  backtest/    Backtest runner, research periods, trial log (plus legacy simulated broker)
+  backtest/    Backtest runner, research periods, trial log, research-only variants (study.py)
   data/        Data provider protocols, Alpaca live and history providers, index membership, ETF holdings, data folder layout (paths.py), local store, test dummy
-               (plus the legacy event-engine feed)
-  core/        Event types (used by the intraday session) and the legacy event engine
-  execution/   Alpaca, TradeStation and Schwab broker adapters (plus the legacy broker interface)
+  execution/   Alpaca, TradeStation and Schwab broker adapters, and their shared HTTP requests with retries
   live.py      The unattended live trading day
 ```
 
 ## Development
+
+GitHub Actions runs `ruff check src tests scripts`, `mypy` and `pytest` on every push.
 
 ```
 pip install -e ".[dev]"

@@ -28,7 +28,7 @@ def strategy_parameters(strategy: Any) -> dict[str, Any]:
         value = getattr(strategy, f.name)
         if f.name in ("name", "description"):
             continue
-        out[f.name] = (value.__name__ if callable(value) else asdict(value) if is_dataclass(value)
+        out[f.name] = (value.__name__ if callable(value) else asdict(value) if is_dataclass(value) and not isinstance(value, type)
                        else value.isoformat() if isinstance(value, time) else value)
     return out
 

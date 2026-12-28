@@ -20,7 +20,7 @@ def sessions(start: date, end: date) -> list[tuple]:
 
     c = AlpacaCredentials.from_env()
     cal = TradingClient(c.api_key, c.secret_key, paper=True).get_calendar(GetCalendarRequest(start=start, end=end))
-    return [(s.date, s.open.replace(tzinfo=EASTERN), s.close.replace(tzinfo=EASTERN)) for s in cal]
+    return [(s.date, s.open.replace(tzinfo=EASTERN), s.close.replace(tzinfo=EASTERN)) for s in cal if not isinstance(s, str)]
 
 
 def main() -> None:

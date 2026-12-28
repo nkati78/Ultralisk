@@ -26,7 +26,6 @@ results of trials 33/35/38 (yearly compounded returns, as reported) with this ru
     python scripts/measure_2026.py
 """
 
-import math
 import sys
 from collections import defaultdict
 from datetime import date

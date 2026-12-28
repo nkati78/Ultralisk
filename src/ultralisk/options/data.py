@@ -100,7 +100,7 @@ class OptionHistory:
                 try:
                     self._download_day(*item, max_dte, band)
                     break
-                except Exception as e:  # noqa: BLE001: rate limits arrive as generic API errors
+                except Exception as e:  # rate limits arrive as generic API errors
                     if "429" not in str(e) and "too many" not in str(e).lower() or attempt == RATE_LIMIT_RETRIES - 1:
                         raise
                     clock.sleep(RATE_LIMIT_WAIT_SECONDS)
@@ -115,6 +115,7 @@ class OptionHistory:
         from alpaca.data.enums import Adjustment, DataFeed
         from alpaca.data.requests import OptionBarsRequest, StockBarsRequest
         from alpaca.data.timeframe import TimeFrame
+        from alpaca.trading.enums import AssetStatus
         from alpaca.trading.requests import GetOptionContractsRequest
 
         n = int((market_close - market_open).total_seconds() // 60)
@@ -132,7 +133,7 @@ class OptionHistory:
             raise LookupError(f"no {underlying} bars on {day}")
 
         chain: dict[str, dict[str, list[float]]] = {}
-        for status in ("inactive", "active"):
+        for status in (AssetStatus.INACTIVE, AssetStatus.ACTIVE):
             token = None
             while True:
                 r = self._trading.get_option_contracts(GetOptionContractsRequest(
@@ -141,10 +142,10 @@ class OptionHistory:
                     strike_price_lte=str(first * (1 + band)), limit=10000, page_token=token,
                 ))
                 for c in r.option_contracts or []:
-                    k = float(c.strike_price)
-                    if c.root_symbol == underlying and k * 2 == int(k * 2):
+                    strike = float(c.strike_price)
+                    if c.root_symbol == underlying and strike * 2 == int(strike * 2):
                         sides = chain.setdefault(c.expiration_date.isoformat(), {"call": [], "put": []})
-                        sides[c.type.value].append(k)
+                        sides[c.type.value].append(strike)
                 token = r.next_page_token
                 if not token:
                     break

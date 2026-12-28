@@ -14,7 +14,6 @@ import json
 import os
 import sys
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -23,6 +22,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from ultralisk.execution.alpaca import AccountSummary, OrderRecord
+from ultralisk.execution.transport import send
 
 LIVE_URL = "https://api.tradestation.com/v3"
 SIM_URL = "https://sim-api.tradestation.com/v3"
@@ -90,11 +90,8 @@ class TradeStationHttp:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
         request = urllib.request.Request(self._base + path, data=data, headers=headers, method=method)
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                return json.loads(response.read() or b"null")
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(f"TradeStation {method} {path}: {e.code} {e.read().decode(errors='replace')}") from None
+        reply, _ = send(request, f"TradeStation {method} {path}", retry=method == "GET")
+        return json.loads(reply or b"null")
 
     def _access_token(self) -> str:
         if self._token is None or self._clock() > self._expires - TOKEN_MARGIN_SECONDS:
@@ -255,11 +252,9 @@ def _token_request(form: dict[str, str]) -> dict[str, Any]:
         f"{AUTH_URL}/oauth/token", data=urllib.parse.urlencode(form).encode(),
         headers={"Content-Type": "application/x-www-form-urlencoded"}, method="POST",
     )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return json.loads(response.read())
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"TradeStation sign-in: {e.code} {e.read().decode(errors='replace')}") from None
+    # A sign-in code works once, so only the refresh is retried.
+    reply, _ = send(request, "TradeStation sign-in", retry=form["grant_type"] == "refresh_token")
+    return json.loads(reply)
 
 
 def login() -> None:

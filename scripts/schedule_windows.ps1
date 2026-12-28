@@ -6,6 +6,9 @@
 #   ... schedule_windows.ps1 -Strategy ultralisk_strat -Broker schwab -DryRun -StartEt 06:45
 #       # -Broker schwab registers a separate task "Ultralisk Schwab" (so it runs beside the TradeStation one);
 #       # -DryRun decides and logs without sending orders
+# While a trading day should be running, Windows also tries to start it every 5 minutes: ignored if it is running,
+# so it only matters after the process was killed. (Errors are handled inside the program; the scheduler's own
+# restart setting does not restart a program that exits with an error.)
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Options noise_qqq_0dte   # the options side:
 #       a separate task "Ultralisk Options" running python -m ultralisk.options.live --strategy NAME (-Remove works with it too)
 #   powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -Data   # weekly backtest data top-up:
@@ -46,11 +49,15 @@ $startLocal = [TimeZoneInfo]::ConvertTime($startEastern, $eastern, [TimeZoneInfo
 $action = New-ScheduledTaskAction -Execute $python -Argument $module -WorkingDirectory $repo
 $days = if ($Data) { @("Saturday") } else { @("Monday", "Tuesday", "Wednesday", "Thursday", "Friday") }
 $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $days -At $startLocal
+if (-not $Data) {  # until 15:55 ET
+    $until = [TimeSpan]::FromMinutes(15 * 60 + 55) - [TimeSpan]::FromMinutes($hour * 60 + $minute)
+    $trigger.Repetition = (New-ScheduledTaskTrigger -Once -At $startLocal -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration $until).Repetition
+}
 $settings = New-ScheduledTaskSettingsSet `
+    -MultipleInstances IgnoreNew `
     -WakeToRun `
     -StartWhenAvailable `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-    -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 5) `
     -ExecutionTimeLimit (New-TimeSpan -Hours 10)
 
 $logon = if ($Interactive) { "Interactive" } else { "S4U" }

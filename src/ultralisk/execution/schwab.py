@@ -17,15 +17,15 @@ import json
 import os
 import sys
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
 from ultralisk.execution.alpaca import AccountSummary, OrderRecord
+from ultralisk.execution.transport import send
 
 API_URL = "https://api.schwabapi.com"
 CALLBACK = "https://127.0.0.1:8182"  # the app's registered callback; nothing listens there, the address is pasted back
@@ -80,28 +80,24 @@ class SchwabHttp:
 
     def get(self, path: str, params: dict[str, str] | None = None) -> Any:
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
-        with self._request("GET", path + query) as response:
-            return json.loads(response.read() or b"null")
+        reply, _ = self._request("GET", path + query)
+        return json.loads(reply or b"null")
 
     def post(self, path: str, body: dict[str, Any]) -> str:
-        with self._request("POST", path, body) as response:
-            return response.headers.get("Location", "")
+        _, headers = self._request("POST", path, body)
+        return headers.get("Location", "")
 
     def delete(self, path: str) -> None:
-        with self._request("DELETE", path):
-            pass
+        self._request("DELETE", path)
 
-    def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> tuple[bytes, Mapping[str, str]]:
         headers = {"Authorization": f"Bearer {self._access_token()}", "Accept": "application/json"}
         data = None
         if body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
         request = urllib.request.Request(API_URL + path, data=data, headers=headers, method=method)
-        try:
-            return urllib.request.urlopen(request, timeout=30)
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(f"Schwab {method} {path}: {e.code} {e.read().decode(errors='replace')}") from None
+        return send(request, f"Schwab {method} {path}", retry=method == "GET")
 
     def _access_token(self) -> str:
         if self._token is None or self._clock() > self._expires - TOKEN_MARGIN_SECONDS:
@@ -263,11 +259,9 @@ def _token_request(app_key: str, app_secret: str, form: dict[str, str]) -> dict[
         headers={"Authorization": "Basic " + base64.b64encode(f"{app_key}:{app_secret}".encode()).decode(),
                  "Content-Type": "application/x-www-form-urlencoded"},
     )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return json.loads(response.read())
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Schwab sign-in: {e.code} {e.read().decode(errors='replace')}") from None
+    # A sign-in code works once, so only the refresh is retried.
+    reply, _ = send(request, "Schwab sign-in", retry=form["grant_type"] == "refresh_token")
+    return json.loads(reply)
 
 
 def login() -> None:

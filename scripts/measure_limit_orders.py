@@ -33,6 +33,7 @@ import numpy as np
 from overnight import CASH, line, stats
 from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
+from ultralisk.backtest.study import StudyHooks
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
 from ultralisk.strategies import ULTRALISK_STRAT
@@ -48,7 +49,7 @@ TRIAL = dict(zip(VARIANTS, [101, 102, 103]))
 def backtest(name: str) -> dict:
     """One run, in its own process: days, daily returns, SPY's, turnover and fills."""
     result = run_noise_backtest(AlpacaHistoryProvider.from_env(), ULTRALISK_STRAT, START, END, initial_cash=CASH,
-                                benchmark="SPY", **VARIANTS.get(name, {}))
+                                benchmark="SPY", study=StudyHooks(**VARIANTS.get(name, {})))
     return {"name": name, "days": [d.day for d in result.daily], "rets": [d.daily_return for d in result.daily],
             "spy": [d.benchmark_return or 0.0 for d in result.daily],
             "turnover": result.summary["avg_daily_turnover"], "fills": sum(d.fills for d in result.daily),

@@ -14,7 +14,7 @@ not dollars; live longs are whole shares, the engine's fractional.
 
 import argparse
 import json
-from datetime import date, datetime, time
+from datetime import date, datetime
 
 from ultralisk.backtest.runner import run_noise_backtest
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider

@@ -3,6 +3,7 @@
 Strategies that trade stocks and ETFs (`ultralisk.strategies`, `ultralisk.pipeline`, `ultralisk.backtest`,
 `ultralisk.live`): research periods, studies and their results, in trial order. The options side is
 docs/OPTIONS.md. Trial numbers refer to `research/trials.jsonl` (the stock trial log).
+The `run_noise_backtest` hooks named below moved to `study=StudyHooks(...)` (`backtest/study.py`) on 2026-12-27, results unchanged.
 
 ## Research periods and studies
 

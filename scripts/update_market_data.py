@@ -2,7 +2,7 @@
 
     python scripts/update_market_data.py [--workers 4]
 
-From the day after the newest 1-minute file to the last session that closed at least 20 minutes ago (Alpaca's
+From the first session without a 1-minute file (so a day that failed is fetched again) to the last session that closed at least 20 minutes ago (Alpaca's
 free plan serves SIP data 15 minutes old):
   1. the ETFs' daily bars, 1-minute bars and spreads (`AlpacaHistoryProvider.download_etfs`): QQQ, TQQQ, SPY
      and the other cached ETFs; member stocks stay at the index change list's date (membership after it is unknown);
@@ -33,9 +33,14 @@ DELAY = timedelta(minutes=20)
 log = logging.getLogger("update_market_data")
 
 
-def last_cached(provider: AlpacaHistoryProvider) -> date:
-    files = sorted((DataPaths().stock_market / MINUTE_BARS_DIR).glob("*.json.gz"))
-    return date.fromisoformat(files[-1].name.split(".")[0])
+def first_missing(sessions: list[date], cached: set[date]) -> date | None:
+    """The first session after the cache begins that has no file; None if there is none."""
+    return next((d for d in sessions if d > min(cached) and d not in cached), None)
+
+
+def cached_days() -> set[date]:
+    files = (DataPaths().stock_market / MINUTE_BARS_DIR).glob("*.json.gz")
+    return {date.fromisoformat(f.name.split(".")[0]) for f in files}
 
 
 def last_closed(provider: AlpacaHistoryProvider) -> date:
@@ -63,8 +68,9 @@ def main() -> int:
                                   *([logging.StreamHandler()] if sys.stderr else [])])
     provider = AlpacaHistoryProvider.from_env()
     provider._log = log.info
-    start, end = last_cached(provider) + timedelta(days=1), last_closed(provider)
-    log.info("cached to %s; topping up %s .. %s", start - timedelta(days=1), start, end)
+    cached, end = cached_days(), last_closed(provider)
+    start = first_missing(provider.trading_days(min(cached), end), cached) or max(cached) + timedelta(days=1)
+    log.info("cached to %s; topping up %s .. %s", max(cached), start, end)
     failed = []
     steps = [("ETFs", lambda: provider.download_etfs(start, end, args.workers))]
     steps += [(f"{s} extended hours", lambda s=s: script("download_extended_hours.py", "--symbol", s, "--refresh",
@@ -85,6 +91,10 @@ def main() -> int:
         except Exception:
             log.exception("%s: failed", name)
             failed.append(name)
+    left = first_missing(provider.trading_days(min(cached), end), cached_days())
+    if left:
+        log.error("still no 1-minute file for %s", left)
+        failed.append(f"{left} missing")
     log.info("finished; %s", f"failed: {', '.join(failed)}" if failed else "all steps ok")
     return 1 if failed else 0
 

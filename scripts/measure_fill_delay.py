@@ -33,6 +33,7 @@ import numpy as np
 from overnight import CASH, line, stats
 from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
+from ultralisk.backtest.study import StudyHooks
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
 from ultralisk.strategies import ULTRALISK_STRAT
@@ -40,8 +41,8 @@ from ultralisk.strategies import ULTRALISK_STRAT
 START, END = date(2016, 4, 1), date(2026, 12, 22)
 OUT = "trial90_93_fills.txt"
 BASE = ULTRALISK_STRAT.name
-VARIANTS = {f"{BASE}_delay_1min": {"fill_delay": 1}, f"{BASE}_delay_2min": {"fill_delay": 2},
-            f"{BASE}_delay_5min": {"fill_delay": 5}, f"{BASE}_whole_shares": {"fractional": False}}
+VARIANTS = {f"{BASE}_delay_1min": {"study": StudyHooks(fill_delay=1)}, f"{BASE}_delay_2min": {"study": StudyHooks(fill_delay=2)},
+            f"{BASE}_delay_5min": {"study": StudyHooks(fill_delay=5)}, f"{BASE}_whole_shares": {"fractional": False}}
 TRIAL = dict(zip(VARIANTS, [90, 91, 92, 93]))
 
 

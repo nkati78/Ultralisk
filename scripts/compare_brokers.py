@@ -1,6 +1,6 @@
 """TradeStation next to Schwab on the same live days: fills and fees, order by order (a check, not a trial).
 
-    python scripts/compare_brokers.py [--start YYYY-MM-DD] [--end YYYY-MM-DD]
+    python scripts/compare_brokers.py [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--schwab-tag schwab1]
 
 For a side-by-side real run, both brokers trading `LIVE_STRATEGY` on their own equity: TradeStation's journal and
 fills (`runs/stocks/decisions/<day>.jsonl`, `fills/<day>.json`) and Schwab's (`<day>.schwab.jsonl`,
@@ -119,7 +119,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--start", type=date.fromisoformat, default=date(2026, 12, 21))
     parser.add_argument("--end", type=date.fromisoformat, default=date.today())
+    parser.add_argument("--schwab-tag", default="schwab", help="Schwab's records: schwab1 for a --max-shares 1 run")
     args = parser.parse_args()
+    BROKERS["schwab"] = f".{args.schwab_tag}"
     runs = DataPaths().runs("stocks")
     days = [args.start + timedelta(days=i) for i in range((args.end - args.start).days + 1)]
     days = [d for d in days if all(live_day(journal(runs, d, tag)) for tag in BROKERS.values())]

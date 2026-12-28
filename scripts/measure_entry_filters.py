@@ -42,6 +42,7 @@ import numpy as np
 from overnight import CASH, Minutes, line, passes, stats
 from ultralisk.backtest import trials
 from ultralisk.backtest.runner import run_noise_backtest
+from ultralisk.backtest.study import StudyHooks
 from ultralisk.data.alpaca_history import AlpacaHistoryProvider
 from ultralisk.data.paths import DataPaths
 from ultralisk.strategies import ULTRALISK_STRAT
@@ -117,7 +118,7 @@ def backtest(name: str) -> dict:
         events = event_days()
         kwargs["day_mode"] = lambda d: "flat" if d in events else "long_short"
         counts["event_days"] = len([d for d in events if START <= d <= END])
-    result = run_noise_backtest(provider, ULTRALISK_STRAT, START, END, initial_cash=CASH, benchmark="SPY", **kwargs)
+    result = run_noise_backtest(provider, ULTRALISK_STRAT, START, END, initial_cash=CASH, benchmark="SPY", study=StudyHooks(**kwargs))
     return {"name": name, "days": [d.day for d in result.daily], "rets": [d.daily_return for d in result.daily],
             "spy": [d.benchmark_return or 0.0 for d in result.daily], "counts": counts,
             "turnover": result.summary["avg_daily_turnover"], "fills": sum(d.fills for d in result.daily)}

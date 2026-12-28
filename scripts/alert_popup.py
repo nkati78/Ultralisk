@@ -48,8 +48,10 @@ def should_run(now: datetime, hours: tuple[datetime, datetime] | None) -> bool:
     return hours is not None and now.replace(hour=RUN_FROM[0], minute=RUN_FROM[1], second=0) <= now < hours[1] - timedelta(minutes=1)
 
 
-def task_running(name: str) -> bool:
-    command = f"(Get-ScheduledTask -TaskName '{name}').State"
+def running_or_off(name: str) -> bool:
+    """Running, or switched off on purpose: disabled before today's run (one disabled during it still counts as on)."""
+    command = (f"$t = Get-ScheduledTask -TaskName '{name}'; if ($t.State -eq 'Disabled' -and "
+               "($t | Get-ScheduledTaskInfo).LastRunTime.Date -ne (Get-Date).Date) { 'Running' } else { \"$($t.State)\" }")
     done = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command], capture_output=True, text=True, creationflags=NO_WINDOW)
     return done.stdout.strip() == "Running"
 
@@ -86,7 +88,7 @@ def main() -> None:
     state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
     now = datetime.now(EASTERN)
     lines = new_alerts(alerts.read_text(encoding="utf-8") if alerts.exists() else "", state, now.date().isoformat())
-    if state.get("not_running") != state["day"] and should_run(now, NyseCalendar().market_hours(now.date())) and not task_running(LIVE_TASK):
+    if state.get("not_running") != state["day"] and should_run(now, NyseCalendar().market_hours(now.date())) and not running_or_off(LIVE_TASK):
         state["not_running"] = state["day"]
         lines.append(f"{now:%H:%M} ET: the live run is not running. Start the task \"{LIVE_TASK}\" in Task Scheduler, and check the position at the broker.")
     alerts.parent.mkdir(parents=True, exist_ok=True)

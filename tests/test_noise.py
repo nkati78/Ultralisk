@@ -543,3 +543,13 @@ def test_premarket_sale_rebased_onto_the_minute_bars(tmp_path) -> None:
     price, cost = extended.sale_rebased("TQQQ", day, time(7), 100.0)
     assert price == pytest.approx(99.0 * 100.0 / 99.6) and cost == 1.0
     assert extended.sale_rebased("TQQQ", day, time(7), None) == (99.0, 1.0)
+
+
+def test_backtest_decides_and_fills_at_the_study_prices() -> None:
+    provider = FakeMinuteHistory(_trend(100.0, 103.0, 390))
+    flat = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, study=StudyHooks(price_at=lambda day, k: 100.0))
+    assert flat.daily[-1].fills == 0  # the open's price is inside the bands at every check
+
+    usual = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0)
+    late = run_noise_backtest(provider, NOISE_QQQ, DAYS[-2], DAY, cost_bps=0.0, study=StudyHooks(fill_at=lambda day, k: 102.5))
+    assert late.daily[-1].fills == usual.daily[-1].fills and late.daily[-1].daily_return < usual.daily[-1].daily_return

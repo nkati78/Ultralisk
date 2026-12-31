@@ -23,6 +23,8 @@ class StudyHooks:
     fill_delay: int = 0  # extra minutes between a check's decision and its fill; the close trade is unchanged (90-92)
     entry_ok: Callable[[date, int, int], bool] | None = None  # (day, check minute, new side) -> enter? exits are never blocked (96-97)
     limit_window: int = 0  # minutes a check's order rests as a limit at the traded fund's last price before going to market (101-103)
+    price_at: Callable[[date, int], float | None] | None = None  # (day, check minute) -> signal price the check decides on; None: the usual close (105)
+    fill_at: Callable[[date, int], float | None] | None = None  # (day, check minute) -> traded fund's price the check's order fills at; None: the usual fill (105-106)
 
     def levels(self, levels: noise.NoiseLevels) -> noise.NoiseLevels:
         return levels if self.band_scale == 1.0 else replace(levels, sigma=[s * self.band_scale for s in levels.sigma])

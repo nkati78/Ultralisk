@@ -188,6 +188,8 @@ def run_noise_backtest(
             fill = fills[k + 1 + study.fill_delay] if k + 1 + study.fill_delay < len(fills) else None
             if fill is None:
                 break
+            price = (study.price_at(day, k) if study.price_at else None) or price
+            fill = (study.fill_at(day, k) if study.fill_at else None) or fill
             side = (shares > 0) - (shares < 0)
             vwap = noise.vwap(rows[:k + 1]) or price
             new = study.decide(side, price, noise.bands(levels, session.open, k), anchors, vwap, mode == "long_short")

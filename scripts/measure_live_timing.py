@@ -115,26 +115,30 @@ class Trades:
         return raw * self.factor[SIGNAL if kind == "read" else TRADED][key.split()[0]] if raw else None
 
 
+def trade_prices(client: StockHistoricalDataClient, key: str, symbol: str, start: float, end: float) -> list[float]:
+    """Raw prices of the ordinary SIP trades from `start` to `end` seconds after a check ("day minute"), in order."""
+    day, k = key.split()
+    at = datetime.combine(date.fromisoformat(day), datetime.min.time(), EASTERN) + timedelta(hours=9, minutes=31 + int(k))
+    request = StockTradesRequest(symbol_or_symbols=symbol, start=at + timedelta(seconds=start), end=at + timedelta(seconds=end), feed=DataFeed.SIP)
+    for attempt in range(10):
+        try:
+            rows = client.get_stock_trades(request).data.get(symbol, [])
+            break
+        except Exception as e:
+            if attempt == 9:
+                raise
+            print(f"{key}: {e}; waiting", flush=True)
+            time.sleep(30)
+    return [t.price for t in rows if set(t.conditions or []) <= PLAIN]
+
+
 def download() -> None:
     provider, creds, trades = AlpacaHistoryProvider.from_env(), AlpacaCredentials.from_env(), Trades()
     client = StockHistoricalDataClient(creds.api_key, creds.secret_key)
     found = checks(provider)
 
     def fetch(kind: str, key: str) -> None:
-        day, k = key.split()
-        at = datetime.combine(date.fromisoformat(day), datetime.min.time(), EASTERN) + timedelta(hours=9, minutes=31 + int(k))
-        symbol, start, end = (SIGNAL, 0.0, READ) if kind == "read" else (TRADED, FILL, WINDOW)
-        request = StockTradesRequest(symbol_or_symbols=symbol, start=at + timedelta(seconds=start), end=at + timedelta(seconds=end), feed=DataFeed.SIP)
-        for attempt in range(10):
-            try:
-                rows = client.get_stock_trades(request).data.get(symbol, [])
-                break
-            except Exception as e:
-                if attempt == 9:
-                    raise
-                print(f"{key}: {e}; waiting", flush=True)
-                time.sleep(30)
-        prices = [t.price for t in rows if set(t.conditions or []) <= PLAIN]
+        prices = trade_prices(client, key, *((SIGNAL, 0.0, READ) if kind == "read" else (TRADED, FILL, WINDOW)))
         (trades.read if kind == "read" else trades.fill)[key] = (prices[-1] if kind == "read" else prices[0]) if prices else None
 
     def fetch_all(kind: str, keys: list[str]) -> None:

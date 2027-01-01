@@ -333,6 +333,23 @@ def test_live_day_buys_the_breakout_flattens_before_the_close_and_journals_each_
     assert records[-1]["flatten"] and records[-1]["time"] == _at(15, 59).isoformat()
 
 
+def test_live_checks_start_early_on_their_own_bands(tmp_path: Path) -> None:
+    clock = Clock(_at(8, 45))
+    provider = FakeNoiseProvider(_trend(100.0, 103.0, 20), clock)
+    broker = FakeShortBroker(provider)
+    sent: list[datetime] = []
+    fill = broker.submit
+    broker.submit = lambda *args, **kwargs: (sent.append(clock.now()), fill(*args, **kwargs))[1]  # type: ignore[method-assign]
+
+    run_noise_day(provider, broker, NOISE_QQQ, now=clock.now, sleep_until=clock.sleep_until, data_dir=tmp_path)
+
+    first = json.loads((tmp_path / "runs" / "stocks" / "decisions" / f"{DAY}.jsonl").read_text().splitlines()[0])
+    assert sent == [_at(10, 0) - timedelta(seconds=6), _at(15, 59)]  # the close trade keeps its time
+    assert first["time"] == _at(10, 0).isoformat() and first["read_at"] == sent[0].isoformat()
+    levels = noise.premarket_levels(NOISE_QQQ, [s for d in DAYS[:-1][-NOISE_QQQ.history_days:] if (s := noise.Session.from_rows(provider.rows[d]))])
+    assert (first["upper"], first["lower"]) == noise.bands(levels, 100.0, 29)  # minute 29's bands: 10:00's, not 9:59's
+
+
 def test_live_day_reverses_long_to_short_in_two_orders(tmp_path: Path) -> None:
     clock = Clock(_at(8, 45))
     today = _trend(100.0, 103.0, 20)

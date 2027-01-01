@@ -8,7 +8,7 @@
     python -m ultralisk.live --strategy NAME  # another registered strategy, on Alpaca's paper account (the default broker)
 
 A noise-momentum strategy (pipeline/noise.py, e.g. noise_qqq) runs its own day: pre-market noise
-bands from the previous sessions' 1-minute bars, a check every 30 minutes from 10:00, market
+bands from the previous sessions' 1-minute bars, a check every 30 minutes from 10:00 (started 6 seconds early), market
 orders (fractional longs, whole-share shorts) on the strategy's ETF only, and a flattening order one minute
 before the close. Other holdings in the account are left alone. A step that fails (a dropped connection, a broker
 error) is tried again, then skipped with an alert; the day goes on. If the day itself stops on an error it is started
@@ -58,6 +58,7 @@ PREMARKET_FILL_WAIT_SECONDS = 60  # then cancel; what's left is sold at the open
 PREMARKET_LATE = timedelta(minutes=30)  # a run started later than this after the exit time skips the pre-market sale
 STEP_TRIES = 3  # a failed step of the noise day is tried this often, STEP_RETRY_SECONDS apart
 STEP_RETRY_SECONDS = 10
+CHECK_LEAD = timedelta(seconds=6)  # noise checks start this early, so orders fill before the jump on the half hour (trials 105-107)
 CLOSE_TRIES = 4  # the last trade of the day: sent again until the position is right, while there's time
 CLOSE_RETRY_SECONDS = 3
 CLOSE_CUTOFF = timedelta(seconds=10)  # no new close order this close to the bell
@@ -217,7 +218,7 @@ def run_noise_day(
             if not first or not any(first):
                 first = provider.minute_rows(sym, today, until=at, live=True)
             day_open = next((r[0] for r in first or [] if r), None)
-        _noise_check(provider, broker, strategy, levels, day_open, k, at, dry_run, journal, pause, max_shares)
+        _noise_check(provider, broker, strategy, levels, day_open, k, at, now, dry_run, journal, pause, max_shares)
 
     def save_fills() -> None:
         broker.cancel_all()
@@ -245,7 +246,7 @@ def run_noise_day(
         at = market_open + timedelta(minutes=k + 1)
         if at < now() - timedelta(minutes=1):
             continue  # started late: skip checks already missed
-        sleep_until(at)
+        sleep_until(at - CHECK_LEAD)
         _attempt(f"{at:%H:%M} check", lambda: check(k, at), pause)
 
     sleep_until(market_close - FLATTEN_BEFORE_CLOSE)
@@ -287,7 +288,8 @@ def _noise_check(
     levels: noise.NoiseLevels,
     day_open: float | None,
     k: int,
-    at: datetime,
+    at: datetime,  # the check's own time (10:00, 10:30 ...), whose bands it uses; it runs CHECK_LEAD sooner
+    now: Callable[[], datetime],
     dry_run: bool,
     journal: Path,
     pause: Callable[[float], None],
@@ -300,8 +302,10 @@ def _noise_check(
     equity = broker.account().equity
     prices = provider.latest_prices(list(dict.fromkeys([sym, traded])))
     price, traded_price = prices.get(sym), prices.get(traded)
+    read_at = now()
     rows = provider.minute_rows(sym, at.date(), until=at, live=True) or []
-    record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "equity": equity, "held": held, "price": price, "open": day_open}
+    record: dict[str, Any] = {"time": at.isoformat(), "strategy": strategy.name, "equity": equity, "held": held, "price": price, "open": day_open,
+                              "read_at": read_at.isoformat()}
     if traded != sym:
         record["traded_price"] = traded_price
     if price is None or traded_price is None or day_open is None:

@@ -73,7 +73,7 @@ def failing(real: Callable[..., Any], when: Callable[[], bool]) -> Callable[...,
 
 def test_a_failed_read_is_tried_again_and_the_day_goes_on(tmp_path: Path) -> None:
     day = Day(_trend(100.0, 97.0, 20))
-    day.broker.account = failing(day.broker.account, lambda: day.clock.now() == _at(11, 0))  # type: ignore[method-assign]
+    day.broker.account = failing(day.broker.account, lambda: day.clock.now() == _at(11, 0) - live.CHECK_LEAD)  # type: ignore[method-assign]
     records = day.run(tmp_path, NOISE_QQQ)
     assert day.held == 0 and len(day.broker.orders) == 2  # short at 10:00, covered at 15:59
     assert sum("new_side" in r for r in records) == 12  # no check lost
@@ -81,7 +81,7 @@ def test_a_failed_read_is_tried_again_and_the_day_goes_on(tmp_path: Path) -> Non
 
 def test_a_check_that_keeps_failing_is_skipped_not_the_day(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     day = Day(_trend(100.0, 97.0, 20))
-    day.broker.account = failing(day.broker.account, lambda: _at(11, 0) <= day.clock.now() < _at(11, 20))  # type: ignore[method-assign]
+    day.broker.account = failing(day.broker.account, lambda: _at(11, 0) - live.CHECK_LEAD <= day.clock.now() < _at(11, 20))  # type: ignore[method-assign]
     records = day.run(tmp_path, NOISE_QQQ)
     assert day.held == 0
     assert sum("new_side" in r for r in records) == 11

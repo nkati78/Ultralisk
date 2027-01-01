@@ -65,7 +65,7 @@ def main() -> None:
     path = runs / "fills" / f"{name}.json"
     creds = AlpacaCredentials.from_env()
     client = StockHistoricalDataClient(creds.api_key, creds.secret_key)
-    decided = {o["order_id"]: datetime.fromisoformat(line["time"]) for line in lines for o in line.get("orders", []) if o.get("order_id")}
+    decided = {o["order_id"]: datetime.fromisoformat(line.get("read_at", line["time"])) for line in lines for o in line.get("orders", []) if o.get("order_id")}
     for fill in json.loads(path.read_text(encoding="utf-8")) if path.exists() else []:
         if not fill["filled_quantity"]:
             print(f"{fill['side']} {fill['quantity']}: {fill['status']}, not filled")
